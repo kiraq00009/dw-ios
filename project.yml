@@ -1,0 +1,39 @@
+# مشروع آيفون دورلي — يُولَّد بـ XcodeGen (بالسحابة، ما نحتاج ماك)
+name: Dawwirli
+options:
+  bundleIdPrefix: watch.dawwirli
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: ar
+targets:
+  Dawwirli:
+    type: application
+    platform: iOS
+    sources:
+      - path: Dawwirli
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: watch.dawwirli.app
+        PRODUCT_NAME: Dawwirli
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "دورلي"
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+    info:
+      path: Dawwirli/Info.plist
+      properties:
+        UIAppFonts: [Cairo.ttf]
+        UIBackgroundModes: [audio]
+        UIUserInterfaceStyle: Dark
+        CFBundleDevelopmentRegion: ar
+        UILaunchScreen:
+          UIColorName: ""
