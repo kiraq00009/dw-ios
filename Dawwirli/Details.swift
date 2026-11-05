@@ -124,7 +124,7 @@ struct DetailsView: View {
                         }
                         .overlay(alignment: .bottom) {
                             if let r = store.pos("series", e.id), r.d > 0 {
-                                GeometryReader { g in ZStack(alignment: .leading) { Rectangle().fill(Color.white.opacity(0.25)); Rectangle().fill(DW.am).frame(width: g.size.width * min(1, r.t / r.d)) } }
+                                GeometryReader { g in ZStack(alignment: .leading) { Rectangle().fill(Color(white: 1, opacity: 0.25)); Rectangle().fill(DW.am).frame(width: g.size.width * min(1, r.t / r.d)) } }
                                     .frame(height: 3).environment(\.layoutDirection, .leftToRight)
                             }
                         }

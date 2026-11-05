@@ -103,14 +103,14 @@ struct HeroView: View {
                     Button { withAnimation(.spring(response: 0.3)) { store.toggle(it) } } label: {
                         HStack(spacing: 6) { Image(systemName: store.isFav(it) ? "checkmark" : "bookmark.fill"); Text(store.isFav(it) ? "بقائمتي" : "أضف لقائمتي").font(.cairo(14.5, .bold)) }
                             .foregroundStyle(.white).padding(.horizontal, 18).frame(height: 48)
-                            .background(.ultraThinMaterial, in: Capsule()).overlay(Capsule().stroke(Color.white.opacity(0.18)))
+                            .background(.ultraThinMaterial, in: Capsule()).overlay(Capsule().stroke(Color(white: 1, opacity: 0.18)))
                     }.buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 18).padding(.bottom, 22)
         }
         .clipShape(RoundedRectangle(cornerRadius: 26))
-        .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.white.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color(white: 1, opacity: 0.12)))
         .padding(.horizontal, 14)
     }
 
@@ -127,7 +127,7 @@ struct HeroView: View {
             Text(l).font(.cairo(11)).foregroundStyle(DW.tx3)
         }
         .frame(minWidth: 74).padding(.vertical, 7).padding(.horizontal, 8)
-        .background(DW.bg.opacity(0.55), in: RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.12)))
+        .background(DW.bg.opacity(0.55), in: RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(white: 1, opacity: 0.12)))
     }
 }
 
