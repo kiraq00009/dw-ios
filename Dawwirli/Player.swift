@@ -143,7 +143,13 @@ final class PlayerVC: AVPlayerViewController {
     private func retry(_ url: URL, my: Int, start: Double) {
         attempts += 1
         if attempts > 30 { msgLabel.text = "تعذّر التشغيل 😕\nارجع وجرّب بعد شوي"; return }
-        msgLabel.text = attempts > 3 ? "نجهّز العمل لأوّل مرّة — لحظات…" : "جارِ التشغيل…"
+        // /vod و/vodx يفشلون بس إذا الخطّ مشغول (٥٠٣ بعد ٢٥ث انتظار) — نكول هذا بصراحة؛ /hlsvod = تحويل أوّل مرّة
+        let busy = !url.path.hasPrefix("/hlsvod")
+        msgLabel.text = busy ? "الخطّ مشغول هسه (مشاهدين هواية)
+نحاول مرّة ثانية تلقائيًّا… (\(attempts))"
+                             : (attempts > 3 ? "نجهّز العمل لأوّل مرّة — لحظات…" : "جارِ التشغيل…")
+        if busy && attempts > 8 { msgLabel.text = "الخطّ مشغول هسه 😕
+ارجع وجرّب بعد دقايق"; return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if my == self?.gen { self?.setSource(url, my: my, start: start, msg: self?.msgLabel.text ?? "") } }
     }
 
