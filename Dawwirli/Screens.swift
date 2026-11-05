@@ -10,11 +10,23 @@ struct HomeView: View {
                     if !h.hero.isEmpty { HeroView(list: h.hero) }
                     let cont = store.continueList
                     if !cont.isEmpty {
-                        SectionHeader(title: "أكمل المشاهدة")
+                        SectionHeader(title: "أكمل المشاهدة", count: cont.count)
+                            .overlay(alignment: .trailing) { NavigationLink(value: Dest.resume) { AllPill(title: "إدارة") }.buttonStyle(.plain).padding(.trailing, 16).padding(.top, 14) }
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(spacing: 10) {
                                 ForEach(cont, id: \.key) { r in
                                     Button { Player.resume(r) } label: { PosterCard(item: r.card, progress: r.t / r.d, sub: r.label.isEmpty ? "بقي \(max(1, Int((r.d - r.t) / 60))) دقيقة" : r.label) }.buttonStyle(.plain)
+                                        .overlay(alignment: .topTrailing) {
+                                            Image(systemName: "xmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Color.white)
+                                                .frame(width: 26, height: 26).background(Color.black.opacity(0.65), in: Circle()).overlay(Circle().stroke(Color(white: 1, opacity: 0.2)))
+                                                .padding(6).contentShape(Circle())
+                                                .highPriorityGesture(TapGesture().onEnded { withAnimation(.spring(response: 0.35)) { store.removeResume(r) } })
+                                        }
+                                        .contextMenu {
+                                            Button { Player.resume(r) } label: { Label("كمّل المشاهدة", systemImage: "play.fill") }
+                                            Button(role: .destructive) { withAnimation { store.removeResume(r) } } label: { Label("إزالة من «أكمل المشاهدة»", systemImage: "trash") }
+                                        }
+                                        .transition(.scale(scale: 0.8).combined(with: .opacity))
                                 }
                             }.padding(.horizontal, 16)
                         }
@@ -37,7 +49,10 @@ struct HomeView: View {
                 }.environment(\.layoutDirection, .leftToRight)
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                NavigationLink(value: Dest.mine) { Image(systemName: "bookmark.fill").font(.system(size: 15)).foregroundStyle(.white).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
+                HStack(spacing: 8) {
+                    NavigationLink(value: Dest.bot) { Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(DW.am).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
+                    NavigationLink(value: Dest.profile) { Image(systemName: "person.crop.circle.fill").font(.system(size: 18)).foregroundStyle(Color.white).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
+                }
             }
         }
         .dwDestinations()

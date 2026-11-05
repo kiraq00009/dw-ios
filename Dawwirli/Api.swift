@@ -218,6 +218,12 @@ final class Store: ObservableObject {
         if let x = try? JSONEncoder().encode(resume) { d.set(x, forKey: "resume") }
     }
     func pos(_ kind: String, _ id: String) -> ResumeRec? { resume["\(kind):\(id)"] }
+    /// يمسح العمل من «أكمل المشاهدة» — للمسلسل كلّ حلقاته (حتى ما ترجع حلقة ثانية مكانها)
+    func removeResume(_ r: ResumeRec) {
+        let ks = resume.values.filter { $0.card.kind == r.card.kind && $0.card.id == r.card.id }.map(\.key)
+        for k in ks.isEmpty ? [r.key] : ks { resume.removeValue(forKey: k) }
+        if let x = try? JSONEncoder().encode(resume) { d.set(x, forKey: "resume") }
+    }
     /// الأحدث أوّلًا، مسلسل واحد ببطاقة وحدة
     var continueList: [ResumeRec] {
         var seen = Set<String>()

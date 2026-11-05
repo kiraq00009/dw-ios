@@ -16,6 +16,8 @@ struct SplashView: View {
     @State private var shine = false
     @State private var tagline = false
     @State private var exit = false
+    @State private var feats = 0
+    private let featList: [(String, String)] = [("4k.tv.fill", "4K"), ("captions.bubble.fill", "ترجمة عربيّة"), ("dot.radiowaves.left.and.right", "بثّ مباشر"), ("gift.fill", "مجّانًا")]
     @State private var posters: [URL] = []
     @State private var finished = false
 
@@ -111,6 +113,20 @@ struct SplashView: View {
                         }
                     }
                     .opacity(tagline && !exit ? 1 : 0).offset(y: tagline ? 0 : 12)
+
+                    // ٦) المزايا — تطلع وحدة وحدة
+                    HStack(spacing: 8) {
+                        ForEach(featList.indices, id: \.self) { i in
+                            HStack(spacing: 5) {
+                                Image(systemName: featList[i].0).font(.system(size: 11, weight: .bold)).foregroundStyle(DW.am)
+                                Text(featList[i].1).font(.cairo(11.5, .bold)).foregroundStyle(Color.white)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Color(white: 1, opacity: 0.06), in: Capsule()).overlay(Capsule().stroke(DW.am.opacity(0.35)))
+                            .opacity(i < feats && !exit ? 1 : 0).offset(y: i < feats ? 0 : 10).scaleEffect(i < feats ? 1 : 0.85)
+                        }
+                    }
+                    .padding(.top, 6)
                 }
                 .offset(y: -10)
             }
@@ -135,7 +151,7 @@ struct SplashView: View {
                 let all = (h.hero + h.rows.flatMap(\.items)).compactMap { Api.img($0.poster, "w342") }
                 posters = Array(all.prefix(28))
                 withAnimation(.easeOut(duration: 0.9)) { wall = true }
-                withAnimation(.linear(duration: 6)) { wallMove = true }
+                withAnimation(.linear(duration: 8)) { wallMove = true }
             }
         }
         if reduce {
@@ -143,12 +159,17 @@ struct SplashView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { finish() }
             return
         }
-        withAnimation(.easeOut(duration: 0.45)) { beam = true }
-        withAnimation(.spring(response: 0.7, dampingFraction: 0.7).delay(0.4)) { logoIn = true }
-        withAnimation(.easeOut(duration: 0.8).delay(0.45)) { halo = true }
-        withAnimation(.spring(response: 0.75, dampingFraction: 0.85).delay(0.8)) { word = true }
-        withAnimation(.easeInOut(duration: 0.9).delay(1.05)) { shine = true }
-        withAnimation(.easeOut(duration: 0.5).delay(1.35)) { tagline = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.7) { finish() }
+        withAnimation(.easeOut(duration: 0.7)) { beam = true }
+        withAnimation(.spring(response: 1.0, dampingFraction: 0.72).delay(0.7)) { logoIn = true }
+        withAnimation(.easeOut(duration: 1.2).delay(0.75)) { halo = true }
+        withAnimation(.spring(response: 1.1, dampingFraction: 0.85).delay(1.35)) { word = true }
+        withAnimation(.easeInOut(duration: 1.2).delay(1.75)) { shine = true }
+        withAnimation(.easeOut(duration: 0.7).delay(2.2)) { tagline = true }
+        for i in 0..<featList.count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.9 + Double(i) * 0.18) {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { feats = i + 1 }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.7) { finish() }
     }
 }
