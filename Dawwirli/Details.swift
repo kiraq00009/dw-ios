@@ -52,7 +52,7 @@ struct DetailsView: View {
                 Spacer(minLength: 30)
             }
         }
-        .background(DW.bg.ignoresSafeArea())
+        .background(DWBackground().ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
         .task {

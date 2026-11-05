@@ -8,6 +8,8 @@ import AVKit
 struct LiveData { var ar: [LiveGroup]; var fr: [LiveGroup]; var picks: [LiveGroup]; var onAir: [Channel] }
 
 struct LiveView: View {
+    /// true بس لمّا تبويب «مباشر» هو الظاهر — قبلها ما نشغّل ولا نفتح اتّصال
+    var active = true
     var body: some View {
         Loader(load: {
             async let all = Api.live()
@@ -15,8 +17,8 @@ struct LiveView: View {
             async let b = Api.liveBanner()
             let (ar, fr) = try await all
             return LiveData(ar: ar, fr: fr, picks: await p, onAir: await b)
-        }) { d in LiveTV(d: d) }
-        .background(DW.bg.ignoresSafeArea())
+        }) { d in LiveTV(d: d, active: active) }
+        .background(DWBackground().ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -44,6 +46,14 @@ private final class LiveEngine: ObservableObject {
     func play(_ ch: Channel) {
         gen += 1; let my = gen
         failed = false; ready = false
+        // بدونها الصوت ينكتم إذا زرّ الصامت مفعّل بالآيفون
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        // قناة عالقة بلا خطأ (المزوّد ما يردّ) ⇒ بعد ٢٥ث نعرض «ما تشتغل» بدل دوّامة للأبد
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in
+            guard let self, my == self.gen, !self.ready else { return }
+            self.failed = true; self.player.pause()
+        }
         guard let u = URL(string: Cfg.base + "/hls?stream_id=" + Api.enc(ch.id)) else { return }
         let item = AVPlayerItem(url: u)
         obs = item.observe(\.status) { [weak self] it, _ in
@@ -61,6 +71,7 @@ private final class LiveEngine: ObservableObject {
 
 private struct LiveTV: View {
     let d: LiveData
+    let active: Bool
     @StateObject private var eng = LiveEngine()
     @Environment(\.scenePhase) private var phase
     @AppStorage("dw_live_last") private var lastRaw = ""
@@ -82,7 +93,7 @@ private struct LiveTV: View {
         queue = list
         if c.id == cur?.id { if eng.failed { eng.play(c) }; return }
         cur = c; lastRaw = [c.id, c.name, c.logo].joined(separator: "\u{1F}")
-        eng.play(c)
+        if active { eng.play(c) }
     }
     private func step(_ dir: Int) {
         guard !queue.isEmpty else { return }
@@ -135,13 +146,19 @@ private struct LiveTV: View {
                 if d.picks.isEmpty { tab = 1 }
                 if let f = first {
                     queue = (d.picks + d.ar + d.fr).first { $0.channels.contains { $0.id == f.id } }?.channels ?? []
-                    cur = f; eng.play(f)
+                    cur = f
                 }
-            } else if let c = cur { eng.play(c) }
+            }
+            if active, let c = cur { eng.play(c) }
         }
         .onDisappear { eng.stop() }
+        // نطلع من تبويب المباشر ⇒ نوقف البثّ فورًا؛ نرجع ⇒ نكمّل نفس القناة
+        .onChange(of: active) { a in
+            if a, let c = cur { eng.play(c) } else if !a { eng.stop() }
+        }
         .onChange(of: phase) { p in
-            if p == .background { eng.stop() } else if p == .active, eng.player.currentItem == nil, let c = cur { eng.play(c) }
+            if p == .background { eng.stop() }
+            else if p == .active, active, eng.player.currentItem == nil, let c = cur { eng.play(c) }
         }
     }
 

@@ -8,6 +8,7 @@ enum DW {
     static let am = Color(red: 1, green: 172/255, blue: 45/255)
     static let onAm = Color(red: 23/255, green: 16/255, blue: 9/255)
     static let red = Color(red: 229/255, green: 32/255, blue: 46/255)
+    static let green = Color(red: 49/255, green: 208/255, blue: 122/255)
 }
 
 extension Font {
@@ -28,28 +29,48 @@ struct Img: View {
     }
 }
 
+/// بطاقة بوستر بنفس شكل الموقع: زوايا ١٦، زرّ «+» زجاجيّ لقائمتي، شارة الجودة، والاسم بالوسط
 struct PosterCard: View {
-    let item: Item; var progress: Double? = nil; var sub: String? = nil; var width: CGFloat? = 112
+    let item: Item; var progress: Double? = nil; var sub: String? = nil; var width: CGFloat? = 128
+    @EnvironmentObject var store: Store
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ZStack(alignment: .topLeading) {
-                Color.clear.aspectRatio(2/3, contentMode: .fit)
-                    .overlay(Img(url: Api.img(item.poster)))
-                    .overlay(alignment: .center) { if item.poster.isEmpty { Text(item.title).font(.cairo(12)).foregroundStyle(DW.tx3).padding(6) } }
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                if item.isSeries {
-                    Text("مسلسل").font(.cairo(10, .bold)).foregroundStyle(DW.am).padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(DW.bg.opacity(0.8), in: RoundedRectangle(cornerRadius: 6)).padding(6)
+        VStack(spacing: 6) {
+            Color.clear.aspectRatio(2/3, contentMode: .fit)
+                .overlay(Img(url: Api.img(item.poster)))
+                .overlay { if item.poster.isEmpty { Text(item.title).font(.cairo(12)).foregroundStyle(DW.tx3).multilineTextAlignment(.center).padding(8) } }
+                .overlay(LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .center, endPoint: .bottom))
+                .overlay(alignment: .topLeading) {
+                    let on = store.isFav(item)
+                    Image(systemName: on ? "checkmark" : "plus").font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(on ? DW.onAm : .white).frame(width: 32, height: 32)
+                        .background(on ? AnyShapeStyle(DW.am) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
+                        .overlay(Circle().stroke(.white.opacity(0.18)))
+                        .padding(7).contentShape(Circle())
+                        .highPriorityGesture(TapGesture().onEnded { withAnimation(.spring(response: 0.3)) { store.toggle(item) } })
                 }
-            }
-            .overlay(alignment: .bottom) {
-                if let p = progress {
-                    GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(.white.opacity(0.25)); Capsule().fill(DW.am).frame(width: g.size.width * max(0.03, min(1, p))) } }
-                        .frame(height: 4).padding(8).environment(\.layoutDirection, .leftToRight)
+                .overlay(alignment: .bottomLeading) {
+                    if progress == nil, !item.ext.isEmpty {
+                        Text(item.ext.uppercased()).font(.system(size: 9.5, weight: .heavy)).foregroundStyle(DW.green)
+                            .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 5)).padding(7)
+                    }
                 }
-            }
-            Text(item.title).font(.cairo(12.5, .semibold)).foregroundStyle(.white).lineLimit(1)
-            if let s = sub { Text(s).font(.cairo(11)).foregroundStyle(DW.tx3).lineLimit(1) }
+                .overlay(alignment: .topTrailing) {
+                    if item.isSeries {
+                        Text("مسلسل").font(.cairo(10, .bold)).foregroundStyle(DW.am).padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(DW.bg.opacity(0.8), in: RoundedRectangle(cornerRadius: 6)).padding(8)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if let p = progress {
+                        GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(.white.opacity(0.25)); Capsule().fill(DW.am).frame(width: g.size.width * max(0.03, min(1, p))) } }
+                            .frame(height: 4).padding(8).environment(\.layoutDirection, .leftToRight)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.08)))
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
+            Text(item.title).font(.cairo(12.5, .semibold)).foregroundStyle(.white).lineLimit(1).frame(maxWidth: .infinity)
+            if let s = sub { Text(s).font(.cairo(11)).foregroundStyle(DW.tx3).lineLimit(1).frame(maxWidth: .infinity) }
         }
         .frame(width: width)
     }
@@ -70,31 +91,60 @@ struct CatCard: View {
 }
 
 struct SectionHeader: View {
-    let title: String; var action: String? = nil; var onAction: (() -> Void)? = nil
+    let title: String; var count: Int? = nil; var action: String? = nil; var onAction: (() -> Void)? = nil
     var body: some View {
-        HStack {
-            Text(title).font(.cairo(18, .heavy)).foregroundStyle(.white).lineLimit(1)
+        HStack(spacing: 8) {
+            Text(title).font(.cairo(19, .heavy)).foregroundStyle(.white).lineLimit(1)
+            if let c = count, c > 0 { CountPill(n: c) }
             Spacer()
-            if let a = action, let f = onAction { Button(a, action: f).font(.cairo(13, .bold)).foregroundStyle(DW.am) }
+            if let a = action, let f = onAction { Button(action: f) { AllPill(title: a) }.buttonStyle(.plain) }
         }
-        .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 8)
+        .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 10)
+    }
+}
+
+struct CountPill: View {
+    let n: Int
+    var body: some View {
+        Text("\(n)").font(.system(size: 11.5, weight: .bold)).foregroundStyle(DW.tx2)
+            .padding(.horizontal, 9).padding(.vertical, 3).background(.white.opacity(0.07), in: Capsule()).overlay(Capsule().stroke(.white.opacity(0.1)))
+    }
+}
+
+struct AllPill: View {
+    var title = "عرض الكلّ"
+    var body: some View {
+        HStack(spacing: 4) { Text(title).font(.cairo(12.5, .bold)); Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)) }
+            .foregroundStyle(DW.tx2).padding(.horizontal, 12).padding(.vertical, 6).overlay(Capsule().stroke(.white.opacity(0.16)))
     }
 }
 
 struct ItemRowView: View {
-    let title: String; let items: [Item]; var allDest: Dest? = nil
+    let title: String; let items: [Item]; var allDest: Dest? = nil; var count: Int? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(title).font(.cairo(18, .heavy)).foregroundStyle(.white).lineLimit(1)
+            HStack(spacing: 8) {
+                Text(title).font(.cairo(19, .heavy)).foregroundStyle(.white).lineLimit(1)
+                CountPill(n: count ?? items.count)
                 Spacer()
-                if let d = allDest { NavigationLink(value: d) { Text("عرض الكلّ").font(.cairo(13, .bold)).foregroundStyle(DW.am) } }
-            }.padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 8)
+                if let d = allDest { NavigationLink(value: d) { AllPill() }.buttonStyle(.plain) }
+            }.padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 10)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 10) {
+                LazyHStack(spacing: 12) {
                     ForEach(items) { it in NavigationLink(value: Dest.item(it)) { PosterCard(item: it) }.buttonStyle(.plain) }
-                }.padding(.horizontal, 16)
+                }.padding(.horizontal, 16).padding(.bottom, 8)
             }
+        }
+    }
+}
+
+/// خلفيّة الموقع: داكن مع توهّج كحليّ خفيف من فوق
+struct DWBackground: View {
+    var body: some View {
+        ZStack {
+            DW.bg
+            RadialGradient(colors: [Color(red: 0.09, green: 0.13, blue: 0.27).opacity(0.75), .clear], center: .top, startRadius: 0, endRadius: 520)
+            RadialGradient(colors: [DW.am.opacity(0.06), .clear], center: .bottomLeading, startRadius: 0, endRadius: 420)
         }
     }
 }

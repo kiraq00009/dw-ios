@@ -22,56 +22,112 @@ struct HomeView: View {
                     if !store.fav.isEmpty { ItemRowView(title: "قائمتي", items: Array(store.fav.prefix(20)), allDest: .mine) }
                     ForEach(h.rows) { r in
                         if !r.cats.isEmpty { CatRowView(title: r.title, cats: r.cats) }
-                        else { ItemRowView(title: r.title, items: r.items, allDest: r.all.isEmpty ? nil : .grid(id: r.all, kind: r.allKind, label: r.title)) }
+                        else { ItemRowView(title: r.title, items: r.items, allDest: r.all.isEmpty ? nil : .grid(id: r.all, kind: r.allKind, label: r.title), count: r.total > 0 ? r.total : nil) }
                     }
                     Spacer(minLength: 24)
                 }
             }
-            .ignoresSafeArea(edges: .top)
         }
-        .background(DW.bg.ignoresSafeArea())
+        .background(DWBackground().ignoresSafeArea())
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) { Text("دورلي").font(.cairo(20, .heavy)).foregroundStyle(.white) }
-            ToolbarItem(placement: .navigationBarTrailing) { NavigationLink(value: Dest.mine) { Image(systemName: "bookmark").foregroundStyle(.white) } }
+            ToolbarItem(placement: .navigationBarLeading) {
+                HStack(spacing: 8) {
+                    Image("Logo").resizable().frame(width: 28, height: 28)
+                    Text("Dawwirli").font(.system(size: 20, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+                }.environment(\.layoutDirection, .leftToRight)
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                NavigationLink(value: Dest.mine) { Image(systemName: "bookmark.fill").font(.system(size: 15)).foregroundStyle(.white).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
+            }
         }
         .dwDestinations()
     }
 }
 
+/// البنر بنمط الموقع: بطاقة بإطار وزوايا، شارة «حصريًا»، عنوان ضخم، معلومات بمربّعات، وأزرار
 struct HeroView: View {
     let list: [Item]
+    @EnvironmentObject var store: Store
     @State private var page = 0
     @State private var plots: [String: String] = [:]
-    let timer = Timer.publish(every: 6.5, on: .main, in: .common).autoconnect()
+    let timer = Timer.publish(every: 7, on: .main, in: .common).autoconnect()
     var body: some View {
-        TabView(selection: $page) {
-            ForEach(Array(list.enumerated()), id: \.offset) { i, it in
-                NavigationLink(value: Dest.item(it)) {
-                    ZStack(alignment: .bottom) {
-                        Img(url: Api.img(it.poster, "w780"))
-                        LinearGradient(stops: [.init(color: DW.bg.opacity(0.6), location: 0), .init(color: .clear, location: 0.25),
-                                               .init(color: DW.bg.opacity(0.4), location: 0.55), .init(color: DW.bg, location: 1)], startPoint: .top, endPoint: .bottom)
-                        VStack(spacing: 8) {
-                            Text(it.isSeries ? "مسلسل" : "فيلم").font(.cairo(12, .bold)).foregroundStyle(DW.am).padding(.horizontal, 12).padding(.vertical, 2).background(DW.am.opacity(0.16), in: Capsule())
-                            Text(it.title).font(.cairo(28, .heavy)).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2)
-                            if let p = plots[it.id] ?? (Api.isAr(it.plot) ? it.plot : nil), !p.isEmpty {
-                                Text(p).font(.cairo(13)).foregroundStyle(DW.tx2).multilineTextAlignment(.center).lineLimit(2)
-                            }
-                            HStack(spacing: 6) { Image(systemName: "play.fill"); Text("شاهد").font(.cairo(15, .heavy)) }
-                                .foregroundStyle(DW.onAm).padding(.horizontal, 28).padding(.vertical, 10).background(DW.am, in: Capsule())
-                        }
-                        .padding(.horizontal, 20).padding(.bottom, 34)
-                    }
-                    .clipped()
+        VStack(spacing: 12) {
+            TabView(selection: $page) {
+                ForEach(Array(list.enumerated()), id: \.offset) { i, it in card(it).tag(i)
+                    .task { if plots[it.id] == nil { let p = await Api.arPlot(it); plots[it.id] = p.isEmpty ? it.plot : p } }
                 }
-                .buttonStyle(.plain)
-                .tag(i)
-                .task { if plots[it.id] == nil { let p = await Api.arPlot(it); plots[it.id] = p.isEmpty ? it.plot : p } }
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: 560)
+            // مؤشّر شرطات مثل الموقع: الحالي أطول وبرتقاليّ
+            HStack(spacing: 5) {
+                ForEach(0..<list.count, id: \.self) { i in
+                    Capsule().fill(i == page ? DW.am : .white.opacity(0.22)).frame(width: i == page ? 26 : 10, height: 4)
+                }
+            }.animation(.easeOut(duration: 0.25), value: page)
         }
-        .tabViewStyle(.page(indexDisplayMode: .always))
-        .frame(height: 520)
-        .onReceive(timer) { _ in withAnimation { page = (page + 1) % max(1, list.count) } }
+        .padding(.top, 4)
+        .onReceive(timer) { _ in withAnimation(.easeInOut(duration: 0.5)) { page = (page + 1) % max(1, list.count) } }
+    }
+
+    private func card(_ it: Item) -> some View {
+        ZStack(alignment: .bottom) {
+            NavigationLink(value: Dest.item(it)) {
+                ZStack {
+                    Img(url: Api.img(it.backdrop.isEmpty ? it.poster : it.backdrop, "w780"))
+                    LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.25),
+                                           .init(color: DW.bg.opacity(0.55), location: 0.55), .init(color: DW.bg.opacity(0.97), location: 1)], startPoint: .top, endPoint: .bottom)
+                }
+            }.buttonStyle(.plain)
+            VStack(spacing: 12) {
+                HStack(spacing: 6) { Image(systemName: "crown.fill").font(.system(size: 12)); Text("حصريًا على دورلي").font(.cairo(13, .bold)) }
+                    .foregroundStyle(DW.am).padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(DW.am.opacity(0.14), in: Capsule()).overlay(Capsule().stroke(DW.am.opacity(0.45)))
+                Text(it.title).font(.cairo(34, .heavy)).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+                    .shadow(color: .black.opacity(0.5), radius: 8, y: 2)
+                if let p = plots[it.id] ?? (Api.isAr(it.plot) ? it.plot : nil), !p.isEmpty {
+                    Text(p).font(.cairo(13.5)).foregroundStyle(DW.tx2).multilineTextAlignment(.center).lineLimit(2).padding(.horizontal, 6)
+                }
+                HStack(spacing: 8) {
+                    if !it.year.isEmpty { info(it.year, "السنة") }
+                    info(it.isSeries ? "مسلسل" : "فيلم", "النوع")
+                    if it.rating > 0 { info(String(format: "%.1f", it.rating), "التقييم") }
+                }
+                HStack(spacing: 10) {
+                    if it.isSeries {
+                        NavigationLink(value: Dest.item(it)) { watchLabel }.buttonStyle(.plain)
+                    } else {
+                        Button { Player.movie(it) } label: { watchLabel }.buttonStyle(.plain)
+                    }
+                    Button { withAnimation(.spring(response: 0.3)) { store.toggle(it) } } label: {
+                        HStack(spacing: 6) { Image(systemName: store.isFav(it) ? "checkmark" : "bookmark.fill"); Text(store.isFav(it) ? "بقائمتي" : "أضف لقائمتي").font(.cairo(14.5, .bold)) }
+                            .foregroundStyle(.white).padding(.horizontal, 18).frame(height: 48)
+                            .background(.ultraThinMaterial, in: Capsule()).overlay(Capsule().stroke(.white.opacity(0.18)))
+                    }.buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 18).padding(.bottom, 22)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 26))
+        .overlay(RoundedRectangle(cornerRadius: 26).stroke(.white.opacity(0.12)))
+        .padding(.horizontal, 14)
+    }
+
+    private var watchLabel: some View {
+        HStack(spacing: 8) { Image(systemName: "play.fill"); Text("شاهد الآن").font(.cairo(15.5, .heavy)) }
+            .foregroundStyle(DW.onAm).padding(.horizontal, 24).frame(height: 48)
+            .background(LinearGradient(colors: [Color(red: 1, green: 0.72, blue: 0.3), DW.am, Color(red: 1, green: 0.48, blue: 0)], startPoint: .topLeading, endPoint: .bottomTrailing), in: Capsule())
+            .shadow(color: Color(red: 1, green: 0.48, blue: 0).opacity(0.45), radius: 14, y: 6)
+    }
+
+    private func info(_ v: String, _ l: String) -> some View {
+        VStack(spacing: 1) {
+            Text(v).font(.cairo(15, .heavy)).foregroundStyle(.white).lineLimit(1)
+            Text(l).font(.cairo(11)).foregroundStyle(DW.tx3)
+        }
+        .frame(minWidth: 74).padding(.vertical, 7).padding(.horizontal, 8)
+        .background(DW.bg.opacity(0.55), in: RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.12)))
     }
 }
 
@@ -91,7 +147,7 @@ struct SectionView: View {
                 }
             }
         }
-        .background(DW.bg.ignoresSafeArea())
+        .background(DWBackground().ignoresSafeArea())
         .navigationTitle(id == "series" ? "المسلسلات" : "الأفلام")
         .dwDestinations()
     }
@@ -119,7 +175,7 @@ struct GridView: View {
                 }
             }.padding(16)
         }
-        .background(DW.bg.ignoresSafeArea())
+        .background(DWBackground().ignoresSafeArea())
         .navigationTitle(label).navigationBarTitleDisplayMode(.inline)
         .toolbar { if total > 0 { ToolbarItem(placement: .navigationBarLeading) { Text("\(total) عمل").font(.cairo(12)).foregroundStyle(DW.tx3) } } }
         .task { if items.isEmpty { await more() } }
@@ -150,7 +206,7 @@ struct SearchView: View {
                 ForEach(res ?? []) { it in NavigationLink(value: Dest.item(it)) { PosterCard(item: it, width: nil) }.buttonStyle(.plain) }
             }.padding(16)
         }
-        .background(DW.bg.ignoresSafeArea())
+        .background(DWBackground().ignoresSafeArea())
         .navigationTitle("البحث")
         .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "اسم فيلم، مسلسل، أو ممثّل…")
         .task(id: q) {
@@ -178,7 +234,7 @@ struct MineView: View {
                 ForEach(store.fav) { it in NavigationLink(value: Dest.item(it)) { PosterCard(item: it, width: nil) }.buttonStyle(.plain) }
             }.padding(16)
         }
-        .background(DW.bg.ignoresSafeArea())
+        .background(DWBackground().ignoresSafeArea())
         .navigationTitle("قائمتي")
     }
 }
