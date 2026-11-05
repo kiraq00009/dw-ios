@@ -77,7 +77,9 @@ final class PlayerVC: AVPlayerViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if isBeingDismissed { save(force: true); player?.pause() }
+        // pause وحده يخلّي AVPlayer يكمّل تحميل بالخلفيّة ⇒ يمسك خطّ المزوّد والفيلم الجاي يلكاه «مشغول» (٢٥ث انتظار).
+        // فنفرّغ المشغّل كلّش ونلغي أيّ إعادة محاولة معلّقة.
+        if isBeingDismissed { save(force: true); gen += 1; player?.pause(); player?.replaceCurrentItem(with: nil) }
     }
     deinit {
         if let o = timeObs { player?.removeTimeObserver(o) }
@@ -94,8 +96,9 @@ final class PlayerVC: AVPlayerViewController {
         }
         guard let m = cur else { return }
         let q = "kind=\(m.kind)&id=\(Api.enc(m.id))&ext=\(Api.enc(m.ext.lowercased()))"
+        // الترجمة تتحمّل بالتوازي — كانت تأخّر بداية الفيلم لحدّ ما تنزل
+        Task { @MainActor in await loadSubs(m, my) }
         Task { @MainActor in
-            await loadSubs(m, my)
             if m.ext.lowercased() == "mp4" { setSource(URL(string: Cfg.base + "/vod?" + q), my: my, start: m.startAt); return }
             // نسخة mp4 كاملة جاهزة بقرصنا؟ (فحص لحظيّ ما يطلق تحويل)
             var req = URLRequest(url: URL(string: Cfg.base + "/vodx?" + q + "&probe=1")!); req.setValue("bytes=0-0", forHTTPHeaderField: "Range"); req.timeoutInterval = 8
