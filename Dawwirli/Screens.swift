@@ -161,41 +161,6 @@ struct SearchView: View {
     }
 }
 
-// MARK: البثّ المباشر
-struct LiveView: View {
-    @State private var foreign = false
-    @State private var gi = 0
-    let cols = [GridItem(.adaptive(minimum: 100), spacing: 10)]
-    var body: some View {
-        Loader(load: { try await Api.live() }) { data in
-            let groups = foreign ? data.fr : data.ar
-            let g = groups.indices.contains(gi) ? groups[gi] : groups.first
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) { ChipView(title: "عربي", on: !foreign) { foreign = false; gi = 0 }; ChipView(title: "أجنبي", on: foreign) { foreign = true; gi = 0 } }.padding(.horizontal, 16)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) { ForEach(Array(groups.enumerated()), id: \.offset) { i, gr in ChipView(title: "\(gr.title)  \(gr.channels.count)", on: i == gi) { gi = i } } }.padding(.horizontal, 16)
-                    }
-                    if let g {
-                        LazyVGrid(columns: cols, spacing: 10) {
-                            ForEach(g.channels) { ch in
-                                Button { Player.live(ch) } label: {
-                                    VStack(spacing: 6) {
-                                        Img(url: Api.img(ch.logo), mode: .fit).frame(height: 56)
-                                        Text(Api.clean(ch.name).isEmpty ? ch.name : Api.clean(ch.name)).font(.cairo(11.5, .bold)).foregroundStyle(DW.tx2).lineLimit(2).multilineTextAlignment(.center)
-                                    }.padding(10).frame(maxWidth: .infinity, minHeight: 112).background(DW.s1, in: RoundedRectangle(cornerRadius: 14))
-                                }.buttonStyle(.plain)
-                            }
-                        }.padding(.horizontal, 16)
-                    }
-                }.padding(.top, 6)
-            }
-        }
-        .background(DW.bg.ignoresSafeArea())
-        .navigationTitle("البثّ المباشر")
-    }
-}
-
 // MARK: قائمتي
 struct MineView: View {
     @EnvironmentObject var store: Store

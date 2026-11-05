@@ -166,6 +166,27 @@ enum Api {
         }
         return (groups(d["arabic"]), groups(d["foreign"]))
     }
+    /// «المختارة» — نفس دليل قسم التلفزيون بالموقع (صفوف ← فئات ← قنوات)
+    static func livePicks() async -> [LiveGroup] {
+        guard let d = try? await obj("/api/live/picks") else { return [] }
+        var out = [LiveGroup]()
+        for r in (d["rows"] as? [J]) ?? [] {
+            for g in (r["cats"] as? [J]) ?? [] {
+                let ch = ((g["channels"] as? [J]) ?? []).map { Channel(id: str($0, "id"), name: str($0, "name"), logo: str($0, "logo")) }
+                var t = str(g, "title").trimmingCharacters(in: .whitespaces)
+                if t.isEmpty { t = String(str(r, "title").split(separator: "-").first ?? "") }
+                if !ch.isEmpty { out.append(LiveGroup(title: t, channels: ch)) }
+            }
+        }
+        return out
+    }
+    /// «على الهواء الآن» — قنوات البنر ولها لقطات حيّة من السيرفر
+    static func liveBanner() async -> [Channel] {
+        guard let d = try? await obj("/api/live/banner") else { return [] }
+        return ((d["items"] as? [J]) ?? []).filter { str($0, "state") == "live" && !str($0, "streamId").isEmpty }
+            .map { Channel(id: str($0, "streamId"), name: str($0, "title"), logo: "") }
+    }
+    static func snap(_ id: String) -> URL? { URL(string: Cfg.base + "/api/live/snap?id=\(enc(id))&t=\(Int(Date().timeIntervalSince1970 / 120))") }
     static func subtitles(kind: String, id: String, title: String, season: Int?, episode: Int?) async -> (url: String?, hard: Bool) {
         var q = "/api/subtitles?id=\(enc(id))&kind=\(kind)&title=\(enc(title))"
         if let s = season { q += "&s=\(s)" }; if let e = episode { q += "&e=\(e)" }

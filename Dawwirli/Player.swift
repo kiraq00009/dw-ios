@@ -101,6 +101,18 @@ final class PlayerVC: AVPlayerViewController {
             var req = URLRequest(url: URL(string: Cfg.base + "/vodx?" + q + "&probe=1")!); req.setValue("bytes=0-0", forHTTPHeaderField: "Range"); req.timeoutInterval = 8
             let ok = ((try? await Api.session.data(for: req))?.1 as? HTTPURLResponse).map { $0.statusCode == 206 || $0.statusCode == 200 } ?? false
             guard my == gen else { return }
+            // المزوّد يكتب «mkv» لأعمال كثيرة وهو يخدمها mp4 بس ⇒ المصدر يردّ 422 «dead source».
+            // فحص لحظيّ: إذا الامتداد المكتوب ميّت نشغّل نسخة mp4 مباشرة (AVPlayer يشغّلها بلا تحويل).
+            if !ok {
+                var rq = URLRequest(url: URL(string: Cfg.base + "/raw?" + q)!); rq.setValue("bytes=0-1", forHTTPHeaderField: "Range"); rq.timeoutInterval = 12
+                let code = ((try? await Api.session.data(for: rq))?.1 as? HTTPURLResponse)?.statusCode ?? 0
+                guard my == gen else { return }
+                if code == 422 {
+                    let q2 = "kind=\(m.kind)&id=\(Api.enc(m.id))&ext=mp4"
+                    setSource(URL(string: Cfg.base + "/vod?" + q2), my: my, start: m.startAt); return
+                }
+                if code == 503 { msgLabel.text = "الخطّ مشغول هسه (مشاهدين هواية) — جرّب بعد دقيقة"; return }
+            }
             let key = "\(m.kind)_\(m.id)_\(m.ext.lowercased())"
             setSource(URL(string: ok ? Cfg.base + "/vodx?" + q : Cfg.base + "/hlsvod/" + key + "/master.m3u8"), my: my, start: m.startAt,
                       msg: ok ? "جارِ التشغيل…" : "نجهّز العمل للآيفون — ثواني…")

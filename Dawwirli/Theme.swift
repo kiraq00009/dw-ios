@@ -7,6 +7,7 @@ enum DW {
     static let tx2 = Color.white.opacity(0.72), tx3 = Color.white.opacity(0.46)
     static let am = Color(red: 1, green: 172/255, blue: 45/255)
     static let onAm = Color(red: 23/255, green: 16/255, blue: 9/255)
+    static let red = Color(red: 229/255, green: 32/255, blue: 46/255)
 }
 
 extension Font {
