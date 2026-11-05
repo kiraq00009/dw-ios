@@ -36,7 +36,7 @@ struct DetailsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
                         playButton
-                        Button { store.toggle(item) } label: {
+                        Button { _ = store.toggle(item) } label: {
                             Label(store.isFav(item) ? "بقائمتي" : "قائمتي", systemImage: store.isFav(item) ? "heart.fill" : "heart")
                                 .font(.cairo(15, .bold)).foregroundStyle(store.isFav(item) ? DW.am : .white)
                                 .padding(.horizontal, 18).frame(height: 50).overlay(Capsule().stroke(store.isFav(item) ? DW.am : .white.opacity(0.2)))

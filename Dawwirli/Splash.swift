@@ -29,7 +29,7 @@ struct SplashView: View {
                     .overlay {
                         // لمعة ضوء تعبر الشعار
                         GeometryReader { g in
-                            LinearGradient(colors: [.clear, .white.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
+                            LinearGradient(colors: [Color.clear, Color.white.opacity(0.55), Color.clear], startPoint: .leading, endPoint: .trailing)
                                 .frame(width: g.size.width * 0.45).rotationEffect(.degrees(20))
                                 .offset(x: shine ? g.size.width * 1.3 : -g.size.width * 0.8)
                         }

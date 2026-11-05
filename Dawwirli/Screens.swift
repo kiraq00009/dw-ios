@@ -100,7 +100,7 @@ struct HeroView: View {
                     } else {
                         Button { Player.movie(it) } label: { watchLabel }.buttonStyle(.plain)
                     }
-                    Button { withAnimation(.spring(response: 0.3)) { store.toggle(it) } } label: {
+                    Button { withAnimation(.spring(response: 0.3)) { _ = store.toggle(it) } } label: {
                         HStack(spacing: 6) { Image(systemName: store.isFav(it) ? "checkmark" : "bookmark.fill"); Text(store.isFav(it) ? "بقائمتي" : "أضف لقائمتي").font(.cairo(14.5, .bold)) }
                             .foregroundStyle(.white).padding(.horizontal, 18).frame(height: 48)
                             .background(.ultraThinMaterial, in: Capsule()).overlay(Capsule().stroke(Color(white: 1, opacity: 0.18)))

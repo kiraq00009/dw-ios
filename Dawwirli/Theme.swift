@@ -38,7 +38,7 @@ struct PosterCard: View {
             Color.clear.aspectRatio(2/3, contentMode: .fit)
                 .overlay(Img(url: Api.img(item.poster)))
                 .overlay { if item.poster.isEmpty { Text(item.title).font(.cairo(12)).foregroundStyle(DW.tx3).multilineTextAlignment(.center).padding(8) } }
-                .overlay(LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .center, endPoint: .bottom))
+                .overlay(LinearGradient(colors: [Color.clear, Color.black.opacity(0.45)], startPoint: .center, endPoint: .bottom))
                 .overlay(alignment: .topLeading) {
                     let on = store.isFav(item)
                     Image(systemName: on ? "checkmark" : "plus").font(.system(size: 14, weight: .bold))
@@ -46,7 +46,7 @@ struct PosterCard: View {
                         .background(on ? AnyShapeStyle(DW.am) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
                         .overlay(Circle().stroke(Color(white: 1, opacity: 0.18)))
                         .padding(7).contentShape(Circle())
-                        .highPriorityGesture(TapGesture().onEnded { withAnimation(.spring(response: 0.3)) { store.toggle(item) } })
+                        .highPriorityGesture(TapGesture().onEnded { withAnimation(.spring(response: 0.3)) { _ = store.toggle(item) } })
                 }
                 .overlay(alignment: .bottomLeading) {
                     if progress == nil, !item.ext.isEmpty {
