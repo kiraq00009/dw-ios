@@ -49,6 +49,12 @@ final class PlayerVC: AVPlayerViewController {
     private var timeObs: Any?; private var endObs: NSObjectProtocol?; private var statusObs: NSKeyValueObservation?
     private var cues: [(s: Double, e: Double, t: String)] = []
     private let subLabel = UILabel(), msgLabel = UILabel()
+    private let subBtn = UIButton(type: .system)
+    private var subTracks: [(label: String, url: String)] = []
+    private var subSel = -1
+    private var subHard = false
+    private var subLoading = false
+    private var subOff = 0.0
     private var gen = 0, attempts = 0, lastSave = 0.0
 
     convenience init(queue: [Media], index: Int) { self.init(); self.queue = queue; self.index = index }
@@ -71,6 +77,21 @@ final class PlayerVC: AVPlayerViewController {
             subLabel.bottomAnchor.constraint(equalTo: ov.safeAreaLayoutGuide.bottomAnchor, constant: -28),
             msgLabel.centerXAnchor.constraint(equalTo: ov.centerXAnchor), msgLabel.centerYAnchor.constraint(equalTo: ov.centerYAnchor, constant: 60),
             msgLabel.widthAnchor.constraint(lessThanOrEqualTo: ov.widthAnchor, constant: -40)])
+        // زرّ الترجمة: اختيار المسار / إطفاء / تقديم وتأخير — يبقى ظاهر فوق المشغّل
+        if liveCh == nil {
+            var cfg = UIButton.Configuration.filled()
+            cfg.image = UIImage(systemName: "captions.bubble.fill"); cfg.baseForegroundColor = .white
+            cfg.baseBackgroundColor = UIColor.black.withAlphaComponent(0.45); cfg.cornerStyle = .capsule
+            cfg.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 12, bottom: 9, trailing: 12)
+            subBtn.configuration = cfg
+            subBtn.showsMenuAsPrimaryAction = true
+            subBtn.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(subBtn)
+            NSLayoutConstraint.activate([
+                subBtn.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
+                subBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 58)])
+            buildSubMenu()
+        }
         timeObs = player?.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.4, preferredTimescale: 600), queue: .main) { [weak self] t in self?.tick(t.seconds) }
         start()
     }
@@ -89,7 +110,7 @@ final class PlayerVC: AVPlayerViewController {
     private var cur: Media? { queue.indices.contains(index) ? queue[index] : nil }
 
     private func start() {
-        gen += 1; let my = gen; attempts = 0; cues = []; subLabel.text = nil
+        gen += 1; let my = gen; attempts = 0; cues = []; subLabel.text = nil; subTracks = []; subSel = -1; subOff = 0; subHard = false
         if let ch = liveCh {
             setSource(URL(string: Cfg.base + "/hls?stream_id=" + Api.enc(ch.id)), my: my, msg: "جارِ فتح القناة…")
             return
@@ -197,7 +218,8 @@ final class PlayerVC: AVPlayerViewController {
 
     private func tick(_ t: Double) {
         if !cues.isEmpty {
-            let hit = cues.last { $0.s <= t && $0.e >= t }
+            let st = t - subOff
+            let hit = cues.last { $0.s <= st && $0.e >= st }
             if subLabel.text != hit?.t { subLabel.text = hit?.t }
         }
         if t - lastSave > 10 || t < lastSave { lastSave = t; save() }
@@ -213,10 +235,69 @@ final class PlayerVC: AVPlayerViewController {
     }
 
     /// الترجمة العربيّة (نفس مصدر الموقع) — نرسمها بنفسنا بخطّ كبير
+    /// اختيار المشاهد يتذكّر لكلّ عمل (المسلسل كلّه سوا) — حتى ما يعيد الاختيار بكلّ حلقة
+    private func subPrefKey(_ m: Media) -> String { "dw_sub_\(m.kind)_\(m.card.id)" }
+
     private func loadSubs(_ m: Media, _ my: Int) async {
+        subLoading = true; buildSubMenu()
+        let offKey = "\(m.kind == "series" ? "series" : "movie")_\(m.id)_\(m.ext.lowercased())"
+        async let off = Api.subOffset(offKey)
         let r = await Api.subtitles(kind: m.kind, id: m.id, title: m.title, season: m.season, episode: m.episode)
-        guard !r.hard, let s = r.url, let u = URL(string: s), let res = try? await Api.session.data(from: u), my == gen else { return }
-        cues = PlayerVC.parse(String(decoding: res.0, as: UTF8.self))
+        let o = await off
+        guard my == gen else { return }
+        subLoading = false; subTracks = r.tracks; subHard = r.hard; subOff = o
+        // محفوظ: -2 = أطفأها المشاهد، رقم = مسار اختاره. غير محفوظ ⇒ الأوّل تلقائيًّا (إلّا النسخة المدموجة: ترجمتها بالصورة)
+        let saved = UserDefaults.standard.object(forKey: subPrefKey(m)) as? Int
+        var pick = -1
+        if let s = saved, s >= 0, s < r.tracks.count { pick = s }
+        else if saved != -2, !r.hard, !r.tracks.isEmpty { pick = 0 }
+        buildSubMenu()
+        if pick >= 0 { await selectSub(pick, my: my, remember: false) }
+    }
+
+    private func selectSub(_ i: Int, my: Int, remember: Bool = true) async {
+        if remember, let m = cur { UserDefaults.standard.set(i < 0 ? -2 : i, forKey: subPrefKey(m)) }
+        subSel = i; buildSubMenu()
+        guard i >= 0, subTracks.indices.contains(i) else { cues = []; subLabel.text = nil; return }
+        guard let u = URL(string: subTracks[i].url), let res = try? await Api.session.data(from: u), my == gen, subSel == i else { return }
+        cues = PlayerVC.parse(String(decoding: res.0, as: UTF8.self)); subLabel.text = nil
+        if cues.isEmpty { msgFlash("هذي الترجمة فارغة — جرّب غيرها من زرّ الترجمة") }
+    }
+
+    private func msgFlash(_ t: String) {
+        msgLabel.text = t
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in if self?.msgLabel.text == t { self?.msgLabel.text = nil } }
+    }
+
+    private func shiftSub(_ d: Double) {
+        subOff += d; buildSubMenu()
+        msgFlash(String(format: "توقيت الترجمة: %+.1f ث", -subOff))
+    }
+
+    private func buildSubMenu() {
+        let my = gen
+        var items: [UIMenuElement] = []
+        if subLoading {
+            items.append(UIAction(title: "جارِ البحث عن ترجمة…", attributes: .disabled) { _ in })
+        } else if subTracks.isEmpty {
+            items.append(UIAction(title: "ما متوفّرة ترجمة عربيّة لهذا العمل بعد", attributes: .disabled) { _ in })
+        } else {
+            var tr: [UIMenuElement] = []
+            for (i, t) in subTracks.enumerated() {
+                tr.append(UIAction(title: t.label, state: subSel == i ? .on : .off) { [weak self] _ in
+                    Task { @MainActor in await self?.selectSub(i, my: my) } })
+            }
+            items.append(UIMenu(title: subHard ? "الترجمة مدموجة بالصورة — تكدر تضيف وحدة:" : "إذا الترجمة غلط جرّب غيرها", options: .displayInline, children: tr))
+            items.append(UIAction(title: "بدون ترجمة", image: UIImage(systemName: "xmark"), state: subSel < 0 ? .on : .off) { [weak self] _ in
+                Task { @MainActor in await self?.selectSub(-1, my: my) } })
+            if subSel >= 0 {
+                let back = UIAction(title: "الترجمة متأخّرة — قدّمها ½ ث", image: UIImage(systemName: "backward")) { [weak self] _ in self?.shiftSub(-0.5) }
+                let fwd = UIAction(title: "الترجمة سابقة — أخّرها ½ ث", image: UIImage(systemName: "forward")) { [weak self] _ in self?.shiftSub(0.5) }
+                items.append(UIMenu(title: "التوقيت", options: .displayInline, children: [back, fwd]))
+            }
+        }
+        subBtn.menu = UIMenu(title: "الترجمة", children: items)
+        subBtn.alpha = subTracks.isEmpty && !subLoading ? 0.55 : 1
     }
     static func parse(_ txt: String) -> [(s: Double, e: Double, t: String)] {
         func ts(_ s: Substring) -> Double? {

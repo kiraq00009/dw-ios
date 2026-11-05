@@ -187,12 +187,21 @@ enum Api {
             .map { Channel(id: str($0, "streamId"), name: str($0, "title"), logo: "") }
     }
     static func snap(_ id: String) -> URL? { URL(string: Cfg.base + "/api/live/snap?id=\(enc(id))&t=\(Int(Date().timeIntervalSince1970 / 120))") }
-    static func subtitles(kind: String, id: String, title: String, season: Int?, episode: Int?) async -> (url: String?, hard: Bool) {
+    /// كلّ مسارات الترجمة المتوفّرة (نفس الموقع) — المشاهد يختار بينها إذا الأولى ما طابقت
+    static func subtitles(kind: String, id: String, title: String, season: Int?, episode: Int?) async -> (tracks: [(label: String, url: String)], hard: Bool) {
         var q = "/api/subtitles?id=\(enc(id))&kind=\(kind)&title=\(enc(title))"
         if let s = season { q += "&s=\(s)" }; if let e = episode { q += "&e=\(e)" }
-        guard let d = try? await obj(q) else { return (nil, false) }
-        let u = ((d["tracks"] as? [J])?.first).map { str($0, "url") }
-        return (u.flatMap { $0.isEmpty ? nil : ($0.hasPrefix("http") ? $0 : Cfg.base + $0) }, (d["hardsub"] as? Bool) ?? false)
+        guard let d = try? await obj(q) else { return ([], false) }
+        let tr: [(label: String, url: String)] = ((d["tracks"] as? [J]) ?? []).compactMap { t in
+            let u = str(t, "url"); if u.isEmpty { return nil }
+            return (str(t, "label").isEmpty ? "عربي" : str(t, "label"), u.hasPrefix("http") ? u : Cfg.base + u)
+        }
+        return (tr, (d["hardsub"] as? Bool) ?? false)
+    }
+    /// إزاحة الترجمة المحفوظة بالسيرفر (ملفّاتنا المحوّلة تبدأ متأخّرة شويّة عن الأصل)
+    static func subOffset(_ key: String) async -> Double {
+        guard let d = try? await obj("/api/sub_offset?key=\(enc(key))"), let o = (d["offset"] as? NSNumber)?.doubleValue, o.isFinite else { return 0 }
+        return -abs(o)
     }
 }
 
