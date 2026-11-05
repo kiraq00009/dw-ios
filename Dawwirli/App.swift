@@ -75,7 +75,7 @@ struct FloatingTabBar: View {
         .padding(6)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
         .background(DW.s1.opacity(0.7), in: RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.white.opacity(0.1)))
         .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
         .padding(.horizontal, 12).padding(.bottom, 4)
     }

@@ -44,7 +44,7 @@ struct PosterCard: View {
                     Image(systemName: on ? "checkmark" : "plus").font(.system(size: 14, weight: .bold))
                         .foregroundStyle(on ? DW.onAm : .white).frame(width: 32, height: 32)
                         .background(on ? AnyShapeStyle(DW.am) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
-                        .overlay(Circle().stroke(.white.opacity(0.18)))
+                        .overlay(Circle().stroke(Color.white.opacity(0.18)))
                         .padding(7).contentShape(Circle())
                         .highPriorityGesture(TapGesture().onEnded { withAnimation(.spring(response: 0.3)) { store.toggle(item) } })
                 }
@@ -62,12 +62,12 @@ struct PosterCard: View {
                 }
                 .overlay(alignment: .bottom) {
                     if let p = progress {
-                        GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(.white.opacity(0.25)); Capsule().fill(DW.am).frame(width: g.size.width * max(0.03, min(1, p))) } }
+                        GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(Color.white.opacity(0.25)); Capsule().fill(DW.am).frame(width: g.size.width * max(0.03, min(1, p))) } }
                             .frame(height: 4).padding(8).environment(\.layoutDirection, .leftToRight)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08)))
                 .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
             Text(item.title).font(.cairo(12.5, .semibold)).foregroundStyle(.white).lineLimit(1).frame(maxWidth: .infinity)
             if let s = sub { Text(s).font(.cairo(11)).foregroundStyle(DW.tx3).lineLimit(1).frame(maxWidth: .infinity) }
@@ -107,7 +107,7 @@ struct CountPill: View {
     let n: Int
     var body: some View {
         Text("\(n)").font(.system(size: 11.5, weight: .bold)).foregroundStyle(DW.tx2)
-            .padding(.horizontal, 9).padding(.vertical, 3).background(.white.opacity(0.07), in: Capsule()).overlay(Capsule().stroke(.white.opacity(0.1)))
+            .padding(.horizontal, 9).padding(.vertical, 3).background(.white.opacity(0.07), in: Capsule()).overlay(Capsule().stroke(Color.white.opacity(0.1)))
     }
 }
 
@@ -115,7 +115,7 @@ struct AllPill: View {
     var title = "عرض الكلّ"
     var body: some View {
         HStack(spacing: 4) { Text(title).font(.cairo(12.5, .bold)); Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)) }
-            .foregroundStyle(DW.tx2).padding(.horizontal, 12).padding(.vertical, 6).overlay(Capsule().stroke(.white.opacity(0.16)))
+            .foregroundStyle(DW.tx2).padding(.horizontal, 12).padding(.vertical, 6).overlay(Capsule().stroke(Color.white.opacity(0.16)))
     }
 }
 
