@@ -101,8 +101,11 @@ struct SectionView: View {
 struct GridView: View {
     let id: String, kind: String, label: String
     @State private var items: [Item] = []
-    @State private var page = 0, pages = 1, total = 0
-    @State private var busy = false, failed = false
+    @State private var page = 0
+    @State private var pages = 1
+    @State private var total = 0
+    @State private var busy = false
+    @State private var failed = false
     let cols = [GridItem(.adaptive(minimum: 104), spacing: 10)]
     var body: some View {
         ScrollView {

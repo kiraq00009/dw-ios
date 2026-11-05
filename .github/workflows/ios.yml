@@ -28,6 +28,7 @@ jobs:
             -sdk iphoneos -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             SYMROOT="$PWD/build" build | tee build.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log   # فشل البناء ⇒ نوقف هنا (مو نطلّع ipa ناقص)
           test -d build/Release-iphoneos/Dawwirli.app
 
       - name: Package unsigned IPA
