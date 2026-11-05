@@ -117,6 +117,19 @@ final class PlayerVC: AVPlayerViewController {
                 if code == 503 { msgLabel.text = "الخطّ مشغول هسه (مشاهدين هواية) — جرّب بعد دقيقة"; return }
             }
             let key = "\(m.kind)_\(m.id)_\(m.ext.lowercased())"
+            // HEVC: السيرفر ما يحوّله للآيفون/المتصفّح (415 codec_unsupported) — كان المشغّل يعيد المحاولة ٣٠ مرّة بلا فائدة.
+            // ندوّر نسخة ثانية من نفس العمل تشتغل (بالعادة نسخة عربيّة mp4) ونشغّل نفس الحلقة منها.
+            if !ok, let hu = URL(string: Cfg.base + "/hlsvod/" + key + "/master.m3u8"),
+               let r = try? await Api.session.data(from: hu), (r.1 as? HTTPURLResponse)?.statusCode == 415 {
+                guard my == gen else { return }
+                msgLabel.text = "هذي النسخة ما تشتغل على الآيفون — ندوّر نسخة ثانية…"
+                if let alt = await alternative(for: m), my == gen {
+                    queue[index] = alt; start(); return
+                }
+                guard my == gen else { return }
+                msgLabel.text = "هذي النسخة ترميزها HEVC وما تشتغل على الآيفون 😕\nابحث عن نفس العمل، بالعادة أكو نسخة عربيّة تشتغل"
+                return
+            }
             setSource(URL(string: ok ? Cfg.base + "/vodx?" + q : Cfg.base + "/hlsvod/" + key + "/master.m3u8"), my: my, start: m.startAt,
                       msg: ok ? "جارِ التشغيل…" : "نجهّز العمل للآيفون — ثواني…")
         }
@@ -145,12 +158,35 @@ final class PlayerVC: AVPlayerViewController {
         if attempts > 30 { msgLabel.text = "تعذّر التشغيل 😕\nارجع وجرّب بعد شوي"; return }
         // /vod و/vodx يفشلون بس إذا الخطّ مشغول (٥٠٣ بعد ٢٥ث انتظار) — نكول هذا بصراحة؛ /hlsvod = تحويل أوّل مرّة
         let busy = !url.path.hasPrefix("/hlsvod")
-        msgLabel.text = busy ? "الخطّ مشغول هسه (مشاهدين هواية)
-نحاول مرّة ثانية تلقائيًّا… (\(attempts))"
+        msgLabel.text = busy ? "الخطّ مشغول هسه (مشاهدين هواية)\nنحاول مرّة ثانية تلقائيًّا… (\(attempts))"
                              : (attempts > 3 ? "نجهّز العمل لأوّل مرّة — لحظات…" : "جارِ التشغيل…")
-        if busy && attempts > 8 { msgLabel.text = "الخطّ مشغول هسه 😕
-ارجع وجرّب بعد دقايق"; return }
+        if busy && attempts > 8 { msgLabel.text = "الخطّ مشغول هسه 😕\nارجع وجرّب بعد دقايق"; return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if my == self?.gen { self?.setSource(url, my: my, start: start, msg: self?.msgLabel.text ?? "") } }
+    }
+
+    /// نسخة ثانية لنفس العمل (نفس الاسم والنوع) صيغتها mp4 — للمسلسل: نفس الموسم والحلقة
+    private func alternative(for m: Media) async -> Media? {
+        func norm(_ n: String) -> String {
+            Api.clean(n).lowercased()
+                .replacingOccurrences(of: "\\[[^\\]]*\\]", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "\\(?(19|20)\\d{2}\\)?", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "[^\\p{L}\\p{N}]+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+        }
+        let t = norm(m.card.name)
+        guard !t.isEmpty, let res = try? await Api.search(m.card.title) else { return nil }
+        let cands = res.filter { $0.kind == m.card.kind && $0.id != m.card.id && norm($0.name) == t }
+        for c in cands.prefix(4) {
+            if !m.card.isSeries {
+                if c.ext.lowercased() == "mp4" { return Media(kind: "movie", id: c.id, ext: "mp4", title: c.title, card: c) }
+                continue
+            }
+            guard let s = try? await Api.series(c.id),
+                  let e = s.eps.first(where: { $0.season == (m.season ?? 1) && $0.num == (m.episode ?? 1) }),
+                  e.ext.lowercased() == "mp4" else { continue }
+            return Media(kind: "series", id: e.id, ext: e.ext, title: c.title, card: c, label: m.label, season: e.season, episode: e.num)
+        }
+        return nil
     }
 
     private func ended() {
