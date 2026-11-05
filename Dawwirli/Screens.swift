@@ -50,6 +50,7 @@ struct HeroView: View {
     @EnvironmentObject var store: Store
     @State private var page = 0
     @State private var plots: [String: String] = [:]
+    @State private var zoom = false
     let timer = Timer.publish(every: 7, on: .main, in: .common).autoconnect()
     var body: some View {
         VStack(spacing: 12) {
@@ -76,6 +77,9 @@ struct HeroView: View {
             NavigationLink(value: Dest.item(it)) {
                 ZStack {
                     Img(url: Api.img(it.backdrop.isEmpty ? it.poster : it.backdrop, "w780"))
+                        .scaleEffect(zoom ? 1.12 : 1.0)
+                        .animation(.easeInOut(duration: 9).repeatForever(autoreverses: true), value: zoom)
+                        .onAppear { zoom = true }
                     LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.25),
                                            .init(color: DW.bg.opacity(0.55), location: 0.55), .init(color: DW.bg.opacity(0.97), location: 1)], startPoint: .top, endPoint: .bottom)
                 }
@@ -101,9 +105,10 @@ struct HeroView: View {
                         Button { Player.movie(it) } label: { watchLabel }.buttonStyle(.plain)
                     }
                     Button { withAnimation(.spring(response: 0.3)) { _ = store.toggle(it) } } label: {
-                        HStack(spacing: 6) { Image(systemName: store.isFav(it) ? "checkmark" : "bookmark.fill"); Text(store.isFav(it) ? "بقائمتي" : "أضف لقائمتي").font(.cairo(14.5, .bold)) }
-                            .foregroundStyle(.white).padding(.horizontal, 18).frame(height: 48)
-                            .background(.ultraThinMaterial, in: Capsule()).overlay(Capsule().stroke(Color(white: 1, opacity: 0.18)))
+                        HStack(spacing: 6) { Image(systemName: store.isFav(it) ? "checkmark" : "plus"); Text(store.isFav(it) ? "بقائمتي" : "قائمتي").font(.cairo(14.5, .bold)) }
+                            .foregroundStyle(store.isFav(it) ? DW.onAm : DW.am).padding(.horizontal, 18).frame(height: 48)
+                            .background(store.isFav(it) ? AnyShapeStyle(DW.am) : AnyShapeStyle(DW.am.opacity(0.14)), in: Capsule())
+                            .overlay(Capsule().stroke(DW.am, lineWidth: 1.5))
                     }.buttonStyle(.plain)
                 }
             }

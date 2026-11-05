@@ -28,17 +28,24 @@ struct DawwirliApp: App {
 struct RootView: View {
     @State private var tab = 0
     @State private var splash = true
+    /// مسار كلّ تبويب — نضغط تبويبنا الحاليّ مرّة ثانية ⇒ يرجع لأوّل صفحته (مثل تطبيقات آبل)
+    @State private var paths = Array(repeating: NavigationPath(), count: 5)
     var body: some View {
         ZStack {
             TabView(selection: $tab) {
-                NavigationStack { HomeView() }.dwTab().tag(0)
-                NavigationStack { SectionView(id: "movies") }.dwTab().tag(1)
-                NavigationStack { SectionView(id: "series") }.dwTab().tag(2)
+                NavigationStack(path: $paths[0]) { HomeView() }.dwTab().tag(0)
+                NavigationStack(path: $paths[1]) { SectionView(id: "movies") }.dwTab().tag(1)
+                NavigationStack(path: $paths[2]) { SectionView(id: "series") }.dwTab().tag(2)
                 // البثّ يشتغل بس لمّا قسم المباشر هو الظاهر — مو بمجرّد ما ينبني التبويب
-                NavigationStack { LiveView(active: tab == 3 && !splash) }.dwTab().tag(3)
-                NavigationStack { SearchView() }.dwTab().tag(4)
+                NavigationStack(path: $paths[3]) { LiveView(active: tab == 3 && !splash) }.dwTab().tag(3)
+                NavigationStack(path: $paths[4]) { SearchView() }.dwTab().tag(4)
             }
-            .overlay(alignment: .bottom) { FloatingTabBar(tab: $tab) }
+            .overlay(alignment: .bottom) {
+                FloatingTabBar(tab: $tab) { i in
+                    // نفس التبويب ⇒ رجوع لأوّل الصفحة؛ تبويب ثاني ⇒ انتقال عادي
+                    if i == tab { withAnimation { paths[i] = NavigationPath() } }
+                }
+            }
             .scaleEffect(splash ? 0.96 : 1)
 
             if splash { SplashView { withAnimation(.easeOut(duration: 0.45)) { splash = false } }.transition(.opacity.combined(with: .scale(scale: 1.08))).zIndex(1) }
@@ -50,6 +57,7 @@ struct RootView: View {
 /// شريط تبويب زجاجيّ عائم — نفس شريط الموقع على الموبايل (التبويب الحالي بخلفيّة برتقاليّة شفّافة)
 struct FloatingTabBar: View {
     @Binding var tab: Int
+    var onTap: (Int) -> Void = { _ in }
     private let items: [(String, String)] = [("الرئيسيّة", "house.fill"), ("أفلام", "film.fill"), ("مسلسلات", "tv.fill"),
                                              ("مباشر", "dot.radiowaves.left.and.right"), ("بحث", "magnifyingglass")]
     var body: some View {
@@ -57,7 +65,8 @@ struct FloatingTabBar: View {
             ForEach(items.indices, id: \.self) { i in
                 let on = tab == i
                 Button {
-                    if tab != i { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onTap(i)
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { tab = i }
                 } label: {
                     VStack(spacing: 3) {

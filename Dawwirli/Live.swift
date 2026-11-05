@@ -188,12 +188,6 @@ private struct LiveTV: View {
                     if found.isEmpty { Text("ما لكينا قناة بهذا الاسم").font(.cairo(14)).foregroundStyle(DW.tx3).padding(24) }
                     ForEach(found) { c in row(c) { pick(c, found) } }
                 } else if tab == 0 {
-                    if !d.onAir.isEmpty {
-                        SectionHeader(title: "على الهواء الآن")
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) { ForEach(d.onAir) { c in snapCard(c) } }.padding(.horizontal, 16)
-                        }
-                    }
                     ForEach(Array(d.picks.enumerated()), id: \.offset) { _, pg in
                         SectionHeader(title: "\(pg.title)  ·  \(pg.channels.count)")
                         ForEach(pg.channels) { c in row(c) { pick(c, pg.channels) } }
