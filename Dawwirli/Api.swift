@@ -16,6 +16,23 @@ struct Ep: Identifiable, Hashable { var id: String; var num: Int; var season: In
 struct SeriesInfo { var plot: String; var cast: String; var seasons: [Int]; var eps: [Ep] }
 struct Channel: Identifiable, Hashable { var id: String; var name: String; var logo: String }
 struct LiveGroup: Identifiable { var id: String { title }; var title: String; var channels: [Channel] }
+struct TVChannel: Identifiable, Hashable { var id: String { ch.id }; var ch: Channel; var backup: String? }
+
+/// إعدادات المشاهد (محفوظة على الجهاز)
+enum Prefs {
+    private static let d = UserDefaults.standard
+    /// حجم الترجمة: 0 صغير · 1 وسط · 2 كبير
+    static var subSize: Int { get { (d.object(forKey: "dw_sub_size") as? Int) ?? 1 } set { d.set(newValue, forKey: "dw_sub_size") } }
+    static var subOn: Bool { get { (d.object(forKey: "dw_sub_on") as? Bool) ?? true } set { d.set(newValue, forKey: "dw_sub_on") } }
+    static var autoNext: Bool { get { (d.object(forKey: "dw_auto_next") as? Bool) ?? true } set { d.set(newValue, forKey: "dw_auto_next") } }
+    static var fastSplash: Bool { get { (d.object(forKey: "dw_fast_splash") as? Bool) ?? true } set { d.set(newValue, forKey: "dw_fast_splash") } }
+    static var launches: Int { get { d.integer(forKey: "dw_launches") } set { d.set(newValue, forKey: "dw_launches") } }
+    static var recent: [String] { get { d.stringArray(forKey: "dw_recent_q") ?? [] } set { d.set(Array(newValue.prefix(8)), forKey: "dw_recent_q") } }
+    static func addRecent(_ q: String) {
+        let t = q.trimmingCharacters(in: .whitespaces); if t.count < 2 { return }
+        var r = recent.filter { $0 != t }; r.insert(t, at: 0); recent = r
+    }
+}
 
 typealias J = [String: Any]
 
@@ -25,9 +42,35 @@ enum Api {
     static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 25
-        c.httpAdditionalHeaders = ["User-Agent": "Dawwirli-iOS/1.0"]
+        c.httpMaximumConnectionsPerHost = 8
+        c.httpAdditionalHeaders = ["User-Agent": "Dawwirli-iOS/1.5"]
         return URLSession(configuration: c)
     }()
+
+    // ═══ نسخة على القرص: الرئيسيّة والأقسام تطلع فورًا من آخر زيارة، وتتحدّث بالخلفيّة ═══
+    private static let diskDir: URL = {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("api", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    private static func diskFile(_ path: String) -> URL {
+        var h: UInt64 = 5381
+        for b in path.utf8 { h = (h &* 33) ^ UInt64(b) }
+        return diskDir.appendingPathComponent(String(h, radix: 36) + ".json")
+    }
+    private static func keep(_ path: String) -> Bool {
+        path.hasPrefix("/api/ar/home") || path.hasPrefix("/api/section") || path.hasPrefix("/api/tv/sports")
+    }
+    /// آخر نسخة محفوظة (حتى لو قديمة) — للعرض الفوريّ فقط
+    static func stale(_ path: String) -> J? {
+        guard let d = try? Data(contentsOf: diskFile(path)) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: d)) as? J
+    }
+    static func clearCaches() {
+        lock.lock(); cache.removeAll(); lock.unlock()
+        try? FileManager.default.removeItem(at: diskDir)
+        try? FileManager.default.createDirectory(at: diskDir, withIntermediateDirectories: true)
+    }
 
     static func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
 
@@ -37,10 +80,11 @@ enum Api {
         let (d, r) = try await session.data(from: u)
         guard let h = r as? HTTPURLResponse, (200..<300).contains(h.statusCode) else { throw URLError(.badServerResponse) }
         lock.lock(); if cache.count > 300 { cache.removeAll() }; cache[path] = d; lock.unlock()
+        if keep(path) { try? d.write(to: diskFile(path), options: .atomic) }
         return d
     }
-    static func obj(_ path: String) async throws -> J {
-        (try JSONSerialization.jsonObject(with: try await data(path)) as? J) ?? [:]
+    static func obj(_ path: String, fresh: Bool = false) async throws -> J {
+        (try JSONSerialization.jsonObject(with: try await data(path, fresh: fresh)) as? J) ?? [:]
     }
 
     /// صور TMDB تمرّ بوكيل السيرفر — نفس الموقع
@@ -94,8 +138,15 @@ enum Api {
         }
     }
 
-    static func home() async throws -> Home {
-        let d = try await obj("/api/ar/home")
+    static func home(fresh: Bool = false) async throws -> Home {
+        parseHome(try await obj("/api/ar/home", fresh: fresh))
+    }
+    static func homeStale() -> Home? {
+        guard let d = stale("/api/ar/home") else { return nil }
+        let h = parseHome(d)
+        return h.rows.isEmpty ? nil : h
+    }
+    private static func parseHome(_ d: J) -> Home {
         var rows = [Row]()
         for r in (d["rows"] as? [J]) ?? [] {
             if str(r, "type") == "cards" { let cs = cats(r["cards"]); if !cs.isEmpty { rows.append(Row(title: str(r, "title"), cats: cs)) } }
@@ -103,9 +154,16 @@ enum Api {
         }
         return Home(hero: Array(items(d["hero"]).prefix(12)), rows: rows)
     }
-    static func section(_ id: String) async throws -> [Row] {
-        let d = try await obj("/api/section?id=\(id)")
-        return ((d["groups"] as? [J]) ?? []).compactMap { g in let cs = cats(g["cards"]); return cs.isEmpty ? nil : Row(title: str(g, "title"), cats: cs) }
+    static func section(_ id: String, fresh: Bool = false) async throws -> [Row] {
+        parseSection(try await obj("/api/section?id=\(id)", fresh: fresh))
+    }
+    static func sectionStale(_ id: String) -> [Row]? {
+        guard let d = stale("/api/section?id=\(id)") else { return nil }
+        let r = parseSection(d)
+        return r.isEmpty ? nil : r
+    }
+    private static func parseSection(_ d: J) -> [Row] {
+        ((d["groups"] as? [J]) ?? []).compactMap { g in let cs = cats(g["cards"]); return cs.isEmpty ? nil : Row(title: str(g, "title"), cats: cs) }
     }
     static func cat(_ id: String, _ kind: String, page: Int) async throws -> (items: [Item], pages: Int, total: Int) {
         let d = try await obj("/api/cat?id=\(enc(id))&kind=\(enc(kind))&page=\(page)")
@@ -165,6 +223,21 @@ enum Api {
             }
         }
         return (groups(d["arabic"]), groups(d["foreign"]))
+    }
+    /// قنوات قسم التلفزيون بالموقع (الرياضة المختارة) + قناة الاحتياط لكلّ وحدة. nil = القسم مو مفعّل بالسيرفر
+    static func tvSports(fresh: Bool = false) async -> [TVChannel]? {
+        guard let d = try? await obj("/api/tv/sports", fresh: fresh) else { return nil }
+        return parseSports(d)
+    }
+    static func tvSportsStale() -> [TVChannel]? { stale("/api/tv/sports").flatMap(parseSports) }
+    private static func parseSports(_ d: J) -> [TVChannel]? {
+        guard (d["enabled"] as? Bool) ?? false else { return nil }
+        let out: [TVChannel] = ((d["channels"] as? [J]) ?? []).compactMap { o in
+            let id = str(o, "id"); if id.isEmpty { return nil }
+            let bk = str(o, "backup")
+            return TVChannel(ch: Channel(id: id, name: str(o, "name"), logo: str(o, "logo")), backup: (bk.isEmpty || bk == "null") ? nil : bk)
+        }
+        return out.isEmpty ? nil : out
     }
     /// «المختارة» — نفس دليل قسم التلفزيون بالموقع (صفوف ← فئات ← قنوات)
     static func livePicks() async -> [LiveGroup] {

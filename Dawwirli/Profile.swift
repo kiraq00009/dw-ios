@@ -65,6 +65,9 @@ struct ProfileView: View {
                     row("bookmark.fill", "قائمتي", "\(store.fav.count) عمل محفوظ", Color(red: 0.3, green: 0.6, blue: 1), dest: .mine)
                 }
                 group {
+                    row("gearshape.fill", "الإعدادات", "الترجمة، الحلقة التالية، سرعة الفتح", Color(white: 0.45), dest: .settings)
+                }
+                group {
                     ShareLink(item: URL(string: "https://premium.dawwirli.watch/")!, message: Text("شوف دورلي — أفلام ومسلسلات وبثّ مباشر ببلاش")) {
                         rowLabel("square.and.arrow.up.fill", "شارك دورلي", "ابعث التطبيق لأصدقائك", Color(red: 0.2, green: 0.8, blue: 0.75))
                     }.buttonStyle(.plain)
@@ -337,6 +340,68 @@ struct BotView: View {
             } else {
                 let lbl = Api.str(d ?? [:], "label")
                 lines.append(Line(mine: false, text: lbl.isEmpty ? "لكيت هذني 👇" : "لكيت «\(lbl)» 👇", items: its))
+            }
+        }
+    }
+}
+
+// MARK: - الإعدادات
+struct SettingsView: View {
+    @AppStorage("dw_sub_on") private var subOn = true
+    @AppStorage("dw_sub_size") private var subSize = 1
+    @AppStorage("dw_auto_next") private var autoNext = true
+    @AppStorage("dw_fast_splash") private var fastSplash = true
+    @State private var cleared = false
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                card("الترجمة") {
+                    Toggle(isOn: $subOn) { label("captions.bubble.fill", "شغّل الترجمة العربيّة تلقائيًّا", "تكدر تطفّيها أو تبدّلها من زرّ الترجمة بالمشغّل") }.tint(DW.am)
+                    Divider().overlay(Color(white: 1, opacity: 0.08))
+                    VStack(alignment: .leading, spacing: 10) {
+                        label("textformat.size", "حجم الترجمة", "يتطبّق من الفيلم الجاي")
+                        Picker("", selection: $subSize) {
+                            Text("صغير").tag(0); Text("وسط").tag(1); Text("كبير").tag(2)
+                        }.pickerStyle(.segmented)
+                    }
+                }
+                card("المشاهدة") {
+                    Toggle(isOn: $autoNext) { label("forward.end.fill", "الحلقة التالية تلقائيًّا", "لمّا تخلص الحلقة تشتغل اللي بعدها") }.tint(DW.am)
+                }
+                card("التطبيق") {
+                    Toggle(isOn: $fastSplash) { label("bolt.fill", "فتح سريع", "شعار قصير بدل الترحيب الطويل") }.tint(DW.am)
+                    Divider().overlay(Color(white: 1, opacity: 0.08))
+                    Button {
+                        Api.clearCaches(); ImgCache.shared.clear(); cleared = true
+                    } label: {
+                        HStack {
+                            label("trash.fill", cleared ? "تمّ المسح ✓" : "مسح الملفّات المؤقّتة", "الصور والصفحات المحفوظة — قائمتك وأكمل المشاهدة ما تنمسح")
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            .padding(16)
+        }
+        .background(DWBackground().ignoresSafeArea())
+        .navigationTitle("الإعدادات").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func card<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.cairo(13, .bold)).foregroundStyle(DW.tx3).padding(.horizontal, 6)
+            VStack(alignment: .leading, spacing: 12) { c() }
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(DW.s1, in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(white: 1, opacity: 0.07)))
+        }
+    }
+    private func label(_ ic: String, _ t: String, _ sub: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: ic).font(.system(size: 15, weight: .semibold)).foregroundStyle(DW.am).frame(width: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(t).font(.cairo(14.5, .bold)).foregroundStyle(Color.white)
+                Text(sub).font(.cairo(11.5)).foregroundStyle(DW.tx3)
             }
         }
     }

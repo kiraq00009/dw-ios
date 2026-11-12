@@ -50,6 +50,7 @@ final class PlayerVC: AVPlayerViewController {
     private var cues: [(s: Double, e: Double, t: String)] = []
     private let subLabel = UILabel(), msgLabel = UILabel()
     private let subBtn = UIButton(type: .system)
+    private let nextBtn = UIButton(type: .system)
     private var subTracks: [(label: String, url: String)] = []
     private var subSel = -1
     private var subHard = false
@@ -67,7 +68,8 @@ final class PlayerVC: AVPlayerViewController {
         player = AVPlayer()
         let ov = contentOverlayView ?? view!
         for l in [subLabel, msgLabel] { l.translatesAutoresizingMaskIntoConstraints = false; l.numberOfLines = 0; l.textAlignment = .center; ov.addSubview(l) }
-        subLabel.font = UIFont(name: "Cairo-Bold", size: 22) ?? .boldSystemFont(ofSize: 22)
+        let subPt: CGFloat = [17, 22, 28][max(0, min(2, Prefs.subSize))]
+        subLabel.font = UIFont(name: "Cairo-Bold", size: subPt) ?? .boldSystemFont(ofSize: subPt)
         subLabel.textColor = .white
         subLabel.layer.shadowColor = UIColor.black.cgColor; subLabel.layer.shadowRadius = 3; subLabel.layer.shadowOpacity = 1; subLabel.layer.shadowOffset = .zero
         msgLabel.font = UIFont(name: "Cairo-Bold", size: 17) ?? .boldSystemFont(ofSize: 17)
@@ -91,6 +93,19 @@ final class PlayerVC: AVPlayerViewController {
                 subBtn.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
                 subBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 58)])
             buildSubMenu()
+            // زرّ «الحلقة التالية» — يظهر بالمسلسلات فقط
+            var nc = UIButton.Configuration.filled()
+            nc.image = UIImage(systemName: "forward.end.fill"); nc.title = "التالية"; nc.imagePadding = 6
+            nc.baseForegroundColor = .white; nc.baseBackgroundColor = UIColor.black.withAlphaComponent(0.45); nc.cornerStyle = .capsule
+            nc.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 12, bottom: 9, trailing: 12)
+            nextBtn.configuration = nc
+            nextBtn.translatesAutoresizingMaskIntoConstraints = false
+            nextBtn.addAction(UIAction { [weak self] _ in self?.goNext() }, for: .touchUpInside)
+            view.addSubview(nextBtn)
+            NSLayoutConstraint.activate([
+                nextBtn.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
+                nextBtn.topAnchor.constraint(equalTo: subBtn.bottomAnchor, constant: 10)])
+            nextBtn.isHidden = true
         }
         timeObs = player?.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.4, preferredTimescale: 600), queue: .main) { [weak self] t in self?.tick(t.seconds) }
         start()
@@ -116,6 +131,7 @@ final class PlayerVC: AVPlayerViewController {
             return
         }
         guard let m = cur else { return }
+        nextBtn.isHidden = !(m.kind == "series" && index + 1 < queue.count)
         let q = "kind=\(m.kind)&id=\(Api.enc(m.id))&ext=\(Api.enc(m.ext.lowercased()))"
         // الترجمة تتحمّل بالتوازي — كانت تأخّر بداية الفيلم لحدّ ما تنزل
         Task { @MainActor in await loadSubs(m, my) }
@@ -160,6 +176,12 @@ final class PlayerVC: AVPlayerViewController {
         guard let url, my == gen else { return }
         msgLabel.text = msg
         let item = AVPlayerItem(url: url)
+        // اسم العمل على شاشة القفل ومركز التحكّم وAirPlay
+        let md = AVMutableMetadataItem()
+        md.identifier = .commonIdentifierTitle
+        md.value = ((liveCh?.name ?? cur.map { $0.label.isEmpty ? $0.title : $0.title + " — " + $0.label }) ?? "Dawwirli") as NSString
+        md.extendedLanguageTag = "und"
+        item.externalMetadata = [md]
         statusObs = item.observe(\.status) { [weak self] it, _ in
             DispatchQueue.main.async {
                 guard let self, my == self.gen else { return }
@@ -212,8 +234,14 @@ final class PlayerVC: AVPlayerViewController {
 
     private func ended() {
         save(force: true, ended: true)
-        if liveCh == nil, index + 1 < queue.count { index += 1; queue[index].startAt = 0; start() }
+        if liveCh == nil, Prefs.autoNext, index + 1 < queue.count { index += 1; queue[index].startAt = 0; start() }
         else { dismiss(animated: true) }
+    }
+
+    private func goNext() {
+        guard liveCh == nil, index + 1 < queue.count else { return }
+        save(force: true)
+        index += 1; queue[index].startAt = 0; start()
     }
 
     private func tick(_ t: Double) {
@@ -250,7 +278,7 @@ final class PlayerVC: AVPlayerViewController {
         let saved = UserDefaults.standard.object(forKey: subPrefKey(m)) as? Int
         var pick = -1
         if let s = saved, s >= 0, s < r.tracks.count { pick = s }
-        else if saved != -2, !r.hard, !r.tracks.isEmpty { pick = 0 }
+        else if saved == nil, Prefs.subOn, !r.hard, !r.tracks.isEmpty { pick = 0 }
         buildSubMenu()
         if pick >= 0 { await selectSub(pick, my: my, remember: false) }
     }

@@ -41,6 +41,13 @@ struct DetailsView: View {
                                 .font(.cairo(15, .bold)).foregroundStyle(store.isFav(item) ? DW.am : .white)
                                 .padding(.horizontal, 18).frame(height: 50).overlay(Capsule().stroke(store.isFav(item) ? DW.am : .white.opacity(0.2)))
                         }.buttonStyle(.plain)
+                        // مشاركة: رابط مباشر يفتح نفس العمل بالموقع
+                        if let u = URL(string: Cfg.base + "/?" + (item.isSeries ? "s=" : "m=") + Api.enc(item.id)) {
+                            ShareLink(item: u, message: Text("شوف «\(item.title)» على دورلي")) {
+                                Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white)
+                                    .frame(width: 50, height: 50).overlay(Circle().stroke(Color(white: 1, opacity: 0.2)))
+                            }.buttonStyle(.plain)
+                        }
                     }
                     if !plot.isEmpty { Text(plot).font(.cairo(14)).foregroundStyle(DW.tx2).lineSpacing(4) }
                     if !cast.isEmpty { Text("بطولة: " + cast).font(.cairo(12.5)).foregroundStyle(DW.tx3).lineLimit(2) }

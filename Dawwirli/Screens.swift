@@ -4,7 +4,7 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        Loader(load: { try await Api.home() }) { h in
+        Loader(load: { try await Api.home() }, stale: { Api.homeStale() }, reload: { try await Api.home(fresh: true) }) { h in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if !h.hero.isEmpty { HeroView(list: h.hero) }
@@ -155,7 +155,12 @@ struct HeroView: View {
 struct SectionView: View {
     let id: String
     var body: some View {
-        Loader(load: { (try await Api.section(id), try await Api.home()) }) { (groups, h) in
+        Loader(load: { (try await Api.section(id), try await Api.home()) },
+               stale: { () -> ([Row], Home)? in
+                   guard let g = Api.sectionStale(id), let hh = Api.homeStale() else { return nil }
+                   return (g, hh)
+               },
+               reload: { (try await Api.section(id, fresh: true), try await Api.home(fresh: true)) }) { (groups, h) in
             let want = id == "series" ? "series" : "movie"
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -216,16 +221,44 @@ struct SearchView: View {
     @State private var q = ""
     @State private var res: [Item]? = nil
     @State private var loading = false
+    @State private var recent: [String] = []
     let cols = [GridItem(.adaptive(minimum: 104), spacing: 10)]
     var body: some View {
         ScrollView {
             if loading && res == nil { ProgressView().tint(DW.am).padding(.top, 60) }
             else if let r = res, r.isEmpty { Text("ما لكينا شي بهذا الاسم. جرّب كتابة ثانية.").font(.cairo(14)).foregroundStyle(DW.tx3).padding(.top, 40) }
-            else if res == nil { Text("اكتب اسم فيلم، مسلسل، أو ممثّل — والنتائج تطلع مباشرة.").font(.cairo(14)).foregroundStyle(DW.tx3).padding(24) }
+            else if res == nil {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("اكتب اسم فيلم، مسلسل، أو ممثّل — والنتائج تطلع مباشرة.").font(.cairo(14)).foregroundStyle(DW.tx3)
+                    if !recent.isEmpty {
+                        HStack {
+                            Text("آخر ما بحثت عنه").font(.cairo(15, .heavy)).foregroundStyle(Color.white)
+                            Spacer()
+                            Button("مسح") { Prefs.recent = []; recent = [] }.font(.cairo(12.5, .bold)).foregroundStyle(DW.tx3)
+                        }.padding(.top, 8)
+                        ForEach(recent, id: \.self) { r in
+                            Button { q = r } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(DW.tx3)
+                                    Text(r).font(.cairo(14.5, .semibold)).foregroundStyle(Color.white)
+                                    Spacer()
+                                    Image(systemName: "arrow.up.backward").font(.system(size: 12)).foregroundStyle(DW.tx3)
+                                }
+                                .padding(.horizontal, 14).padding(.vertical, 11).background(DW.s1, in: RoundedRectangle(cornerRadius: 12))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            }
             LazyVGrid(columns: cols, spacing: 14) {
-                ForEach(res ?? []) { it in NavigationLink(value: Dest.item(it)) { PosterCard(item: it, width: nil) }.buttonStyle(.plain) }
+                ForEach(res ?? []) { it in
+                    NavigationLink(value: Dest.item(it)) { PosterCard(item: it, width: nil) }.buttonStyle(.plain)
+                        .simultaneousGesture(TapGesture().onEnded { Prefs.addRecent(q) })
+                }
             }.padding(16)
         }
+        .onAppear { recent = Prefs.recent }
+        .onSubmit(of: .search) { Prefs.addRecent(q); recent = Prefs.recent }
         .background(DWBackground().ignoresSafeArea())
         .navigationTitle("البحث")
         .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "اسم فيلم، مسلسل، أو ممثّل…")

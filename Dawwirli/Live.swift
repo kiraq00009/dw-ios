@@ -7,17 +7,26 @@ import AVKit
 /// مشغّل واحد بس عبر /hls بسيرفرنا، ويوقف لمّا تطلع من القسم.
 struct LiveData { var ar: [LiveGroup]; var fr: [LiveGroup]; var picks: [LiveGroup]; var onAir: [Channel] }
 
+/// مصدر قسم المباشر: قنوات التلفزيون مثل الموقع (الرياضة المختارة)، أو الدليل القديم إذا القسم مو مفعّل بالسيرفر
+enum LiveSource { case sports([TVChannel]), guide(LiveData) }
+
 struct LiveView: View {
     /// true بس لمّا تبويب «مباشر» هو الظاهر — قبلها ما نشغّل ولا نفتح اتّصال
     var active = true
     var body: some View {
-        Loader(load: {
+        Loader(load: { () async throws -> LiveSource in
+            if let s = await Api.tvSports() { return .sports(s) }
             async let all = Api.live()
             async let p = Api.livePicks()
             async let b = Api.liveBanner()
             let (ar, fr) = try await all
-            return LiveData(ar: ar, fr: fr, picks: await p, onAir: await b)
-        }) { d in LiveTV(d: d, active: active) }
+            return .guide(LiveData(ar: ar, fr: fr, picks: await p, onAir: await b))
+        }, stale: { Api.tvSportsStale().map { LiveSource.sports($0) } }) { src in
+            switch src {
+            case .sports(let list): SportsTV(list: list, active: active)
+            case .guide(let d): LiveTV(d: d, active: active)
+            }
+        }
         .background(DWBackground().ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
     }
@@ -40,33 +49,175 @@ private final class LiveEngine: ObservableObject {
     let player = AVPlayer()
     @Published var failed = false
     @Published var ready = false
+    /// صرنا على قناة الاحتياط (الأصليّة ما اشتغلت)
+    @Published var onBackup = false
     private var obs: NSKeyValueObservation?
     private var gen = 0
+    private var attempt = 0
 
-    func play(_ ch: Channel) {
-        gen += 1; let my = gen
-        failed = false; ready = false
+    func play(_ ch: Channel, backup: String? = nil) {
+        gen += 1
+        failed = false; ready = false; onBackup = false
         // بدونها الصوت ينكتم إذا زرّ الصامت مفعّل بالآيفون
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
-        // قناة عالقة بلا خطأ (المزوّد ما يردّ) ⇒ بعد ٢٥ث نعرض «ما تشتغل» بدل دوّامة للأبد
-        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in
-            guard let self, my == self.gen, !self.ready else { return }
-            self.failed = true; self.player.pause()
+        open(ch.id, my: gen, backup: backup)
+    }
+
+    /// يفتح القناة؛ إذا فشلت أو علگت وعدها احتياط ⇒ ينتقل له تلقائيًّا مرّة وحدة (مثل الموقع)
+    private func open(_ id: String, my: Int, backup: String?) {
+        attempt += 1; let a = attempt
+        // قناة عالقة بلا خطأ (المزوّد ما يردّ) ⇒ ننتقل للاحتياط بعد ١٢ث، وبلا احتياط نعرض «ما تشتغل» بعد ٢٥ث
+        DispatchQueue.main.asyncAfter(deadline: .now() + (backup == nil ? 25 : 12)) { [weak self] in
+            Task { @MainActor in
+                guard let self, my == self.gen, a == self.attempt, !self.ready else { return }
+                if let b = backup { self.onBackup = true; self.open(b, my: my, backup: nil) }
+                else { self.failed = true; self.player.pause() }
+            }
         }
-        guard let u = URL(string: Cfg.base + "/hls?stream_id=" + Api.enc(ch.id)) else { return }
+        guard let u = URL(string: Cfg.base + "/hls?stream_id=" + Api.enc(id)) else { return }
         let item = AVPlayerItem(url: u)
         obs = item.observe(\.status) { [weak self] it, _ in
             Task { @MainActor in
-                guard let self, my == self.gen else { return }
+                guard let self, my == self.gen, a == self.attempt else { return }
                 if it.status == .readyToPlay { self.ready = true; self.player.play() }
-                else if it.status == .failed { self.failed = true }
+                else if it.status == .failed {
+                    if let b = backup { self.onBackup = true; self.open(b, my: my, backup: nil) } else { self.failed = true }
+                }
             }
         }
         player.replaceCurrentItem(with: item)
         player.play()
     }
     func stop() { gen += 1; obs = nil; player.pause(); player.replaceCurrentItem(with: nil) }
+}
+
+/// لقطة حيّة من القناة فوق اللوغو — إذا ما وصلت تبقى البلاطة باللوغو (بلا مربّع فارغ)
+private struct Snap: View {
+    let url: URL?
+    @State private var ui: UIImage? = nil
+    var body: some View {
+        Group {
+            if let i = ui { Image(uiImage: i).resizable().aspectRatio(contentMode: .fill) } else { Color.clear }
+        }
+        .task(id: url) {
+            guard let u = url else { return }
+            if let i = await ImgCache.shared.load(u), !Task.isCancelled { ui = i }
+        }
+    }
+}
+
+/// ═══ التلفزيون مثل الموقع: شاشة فوق + بلاطات القنوات بلقطات حيّة تحت ═══
+private struct SportsTV: View {
+    let list: [TVChannel]
+    let active: Bool
+    @StateObject private var eng = LiveEngine()
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("dw_tv_last") private var lastId = ""
+    @State private var cur: TVChannel? = nil
+    @State private var snapTick = 0
+    private let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+    private let refresh = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+
+    private func name(_ c: Channel) -> String { let n = Api.clean(c.name); return n.isEmpty ? c.name : n }
+    private func play(_ c: TVChannel) { eng.play(c.ch, backup: c.backup) }
+    private func pick(_ c: TVChannel) {
+        if c.id == cur?.id { if eng.failed { play(c) }; return }
+        cur = c; lastId = c.id
+        if active { play(c) }
+    }
+    private func step(_ dir: Int) {
+        guard !list.isEmpty else { return }
+        let i = list.firstIndex { $0.id == cur?.id } ?? -dir
+        pick(list[((i + dir) % list.count + list.count) % list.count])
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Color.black
+                PlayerBox(player: eng.player)
+                if eng.failed {
+                    VStack(spacing: 10) {
+                        Text("هذي القناة ما تشتغل هسه").font(.cairo(15, .bold)).foregroundStyle(Color.white)
+                        HStack(spacing: 8) {
+                            ChipView(title: "إعادة المحاولة", on: false) { if let c = cur { play(c) } }
+                            ChipView(title: "القناة التالية", on: true) { step(1) }
+                        }
+                    }.padding().background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+                } else if !eng.ready && cur != nil {
+                    VStack(spacing: 8) {
+                        ProgressView().tint(DW.am).scaleEffect(1.3)
+                        Text(eng.onBackup ? "القناة الأصليّة ما ردّت — نفتح الاحتياط…" : "جارِ فتح القناة… البثّ المباشر ياخذ ثواني")
+                            .font(.cairo(12)).foregroundStyle(DW.tx2)
+                    }.allowsHitTesting(false)
+                }
+            }
+            .aspectRatio(16/9, contentMode: .fit)
+
+            HStack(spacing: 10) {
+                HStack(spacing: 4) { Circle().fill(Color.white).frame(width: 6, height: 6); Text("مباشر").font(.cairo(11, .bold)) }
+                    .foregroundStyle(Color.white).padding(.horizontal, 7).padding(.vertical, 2).background(DW.red, in: RoundedRectangle(cornerRadius: 6))
+                Text(cur.map { name($0.ch) } ?? "اختر قناة").font(.cairo(15, .heavy)).foregroundStyle(Color.white).lineLimit(1)
+                if eng.onBackup && eng.ready {
+                    Text("احتياط").font(.cairo(10.5, .bold)).foregroundStyle(DW.am).padding(.horizontal, 6).padding(.vertical, 1)
+                        .overlay(Capsule().stroke(DW.am.opacity(0.6)))
+                }
+                Spacer(minLength: 0)
+                Button { step(-1) } label: { Image(systemName: "chevron.right").frame(width: 38, height: 38).background(DW.s2, in: Circle()) }
+                Button { step(1) } label: { Image(systemName: "chevron.left").frame(width: 38, height: 38).background(DW.s2, in: Circle()) }
+            }
+            .foregroundStyle(Color.white).buttonStyle(.plain)
+            .padding(.horizontal, 14).padding(.vertical, 8).background(DW.s1)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionHeader(title: "القنوات الرياضيّة", count: list.count)
+                    LazyVGrid(columns: cols, spacing: 12) {
+                        ForEach(list) { c in tile(c) }
+                    }.padding(.horizontal, 14)
+                    Text("القنوات تتبدّل تلقائيًّا للاحتياط إذا الأصليّة وكفت.").font(.cairo(11.5)).foregroundStyle(DW.tx3)
+                        .frame(maxWidth: .infinity).padding(.top, 16).padding(.bottom, 20)
+                }
+            }
+        }
+        .onAppear {
+            if cur == nil { cur = list.first { $0.id == lastId } ?? list.first }
+            if active, let c = cur { play(c) }
+        }
+        .onDisappear { eng.stop() }
+        .onChange(of: active) { a in
+            if a, let c = cur { play(c) } else if !a { eng.stop() }
+        }
+        .onChange(of: phase) { p in
+            if p == .background { eng.stop() }
+            else if p == .active, active, eng.player.currentItem == nil, let c = cur { play(c) }
+        }
+        .onReceive(refresh) { _ in if active { snapTick += 1 } }
+    }
+
+    private func tile(_ c: TVChannel) -> some View {
+        let on = c.id == cur?.id
+        return Button { pick(c) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack {
+                    DW.s2
+                    Img(url: Api.img(c.ch.logo), mode: .fit).padding(18)
+                    Snap(url: Api.snap(c.id)).id("\(c.id)-\(snapTick)")
+                    LinearGradient(colors: [Color.clear, Color.black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+                }
+                .aspectRatio(16/9, contentMode: .fit)
+                .overlay(alignment: .topLeading) {
+                    HStack(spacing: 4) { Circle().fill(Color.white).frame(width: 5, height: 5); Text(on ? "يعرض الآن" : "مباشر").font(.cairo(10, .bold)) }
+                        .foregroundStyle(Color.white).padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(on ? DW.am : DW.red, in: RoundedRectangle(cornerRadius: 5)).padding(6)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(on ? DW.am : Color(white: 1, opacity: 0.08), lineWidth: on ? 2 : 1))
+                Text(name(c.ch)).font(.cairo(13.5, .bold)).foregroundStyle(on ? DW.am : Color.white).lineLimit(1)
+            }
+        }.buttonStyle(.plain)
+    }
 }
 
 private struct LiveTV: View {

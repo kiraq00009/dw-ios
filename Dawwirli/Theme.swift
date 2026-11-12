@@ -16,15 +16,50 @@ extension Font {
     static func cairo(_ size: CGFloat, _ w: Font.Weight = .regular) -> Font { .custom("Cairo", size: size).weight(w) }
 }
 
+/// كاش الصور: بالذاكرة (ترجع فورًا عند التمرير والرجوع) + على القرص (تفتح بلا تنزيل بالمرّة الجاية)
+final class ImgCache {
+    static let shared = ImgCache()
+    private let mem = NSCache<NSURL, UIImage>()
+    private let cache = URLCache(memoryCapacity: 16 << 20, diskCapacity: 400 << 20)
+    private let session: URLSession
+    private init() {
+        mem.totalCostLimit = 140 << 20
+        let c = URLSessionConfiguration.default
+        c.urlCache = cache
+        c.requestCachePolicy = .returnCacheDataElseLoad
+        c.httpMaximumConnectionsPerHost = 10
+        c.timeoutIntervalForRequest = 20
+        c.httpAdditionalHeaders = ["User-Agent": "Dawwirli-iOS/1.5"]
+        session = URLSession(configuration: c)
+    }
+    func cached(_ u: URL) -> UIImage? { mem.object(forKey: u as NSURL) }
+    func load(_ u: URL) async -> UIImage? {
+        if let i = cached(u) { return i }
+        guard let r = try? await session.data(from: u), let raw = UIImage(data: r.0) else { return nil }
+        // فكّ الضغط خارج الخيط الرئيسيّ حتى التمرير يبقى ناعم
+        let img = await raw.byPreparingForDisplay() ?? raw
+        mem.setObject(img, forKey: u as NSURL, cost: Int(img.size.width * img.size.height * img.scale * img.scale) * 4)
+        return img
+    }
+    func clear() { mem.removeAllObjects(); cache.removeAllCachedResponses() }
+}
+
 /// صورة من سيرفرنا مع بديل أنيق لو ما وصلت
 struct Img: View {
     let url: URL?; var mode: ContentMode = .fill
+    @State private var ui: UIImage? = nil
     var body: some View {
-        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { ph in
-            switch ph {
-            case .success(let i): i.resizable().aspectRatio(contentMode: mode)
-            default: Rectangle().fill(DW.s2)
-            }
+        Group {
+            if let i = ui { Image(uiImage: i).resizable().aspectRatio(contentMode: mode) }
+            else { Rectangle().fill(DW.s2) }
+        }
+        .task(id: url) {
+            guard let u = url else { ui = nil; return }
+            if let c = ImgCache.shared.cached(u) { ui = c; return }
+            ui = nil
+            let i = await ImgCache.shared.load(u)
+            if Task.isCancelled { return }
+            withAnimation(.easeOut(duration: 0.2)) { ui = i }
         }
     }
 }
@@ -176,6 +211,10 @@ struct ChipView: View {
 /// تحميل بحالات (جارٍ/خطأ/جاهز) مع إعادة المحاولة
 struct Loader<T, C: View>: View {
     let load: () async throws -> T
+    /// نسخة محفوظة تنعرض فورًا لحدّ ما يوصل الجديد
+    var stale: (() -> T?)? = nil
+    /// سحب للتحديث: يجيب من السيرفر مباشرة
+    var reload: (() async throws -> T)? = nil
     @ViewBuilder let content: (T) -> C
     @State private var value: T?
     @State private var failed = false
@@ -190,11 +229,17 @@ struct Loader<T, C: View>: View {
                 }.frame(maxWidth: .infinity).padding(.top, 80)
             } else { ProgressView().tint(DW.am).frame(maxWidth: .infinity).padding(.top, 80) }
         }
-        .task { if value == nil { await run() } }
+        .task {
+            if value == nil {
+                if let s = stale?() { value = s }
+                await run()
+            }
+        }
+        .refreshable { if let r = reload, let v = try? await r() { value = v } }
     }
     private func run() async {
         failed = false
-        do { value = try await load() } catch { failed = true }
+        do { value = try await load() } catch { if value == nil { failed = true } }
     }
 }
 

@@ -154,9 +154,13 @@ struct SplashView: View {
                 withAnimation(.linear(duration: 8)) { wallMove = true }
             }
         }
-        if reduce {
-            logoIn = true; halo = true; word = true; tagline = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { finish() }
+        // الترحيب الطويل لأوّل فتحة بس؛ بعدها شعار سريع (ثانية وحدة) حتى التطبيق يفتح بسرعة
+        Prefs.launches += 1
+        let quick = Prefs.launches > 1 && Prefs.fastSplash
+        if reduce || quick {
+            beam = true; halo = true; word = true; tagline = true
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { logoIn = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { finish() }
             return
         }
         withAnimation(.easeOut(duration: 0.7)) { beam = true }
