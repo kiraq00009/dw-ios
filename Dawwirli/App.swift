@@ -12,6 +12,7 @@ struct DawwirliApp: App {
         nb.largeTitleTextAttributes = [.foregroundColor: UIColor.white, .font: UIFont(name: "Cairo-ExtraBold", size: 30) ?? .boldSystemFont(ofSize: 30)]
         UINavigationBar.appearance().standardAppearance = nb; UINavigationBar.appearance().scrollEdgeAppearance = nb
         UINavigationBar.appearance().tintColor = UIColor(DW.am)
+        _ = DL.shared    // يكمّل التنزيلات اللي كانت شغّالة قبل ما ينسدّ التطبيق
     }
     var body: some Scene {
         WindowGroup {
@@ -28,6 +29,7 @@ struct DawwirliApp: App {
 struct RootView: View {
     @State private var tab = 0
     @State private var splash = true
+    @Environment(\.scenePhase) private var phase
     /// مسار كلّ تبويب — نضغط تبويبنا الحاليّ مرّة ثانية ⇒ يرجع لأوّل صفحته (مثل تطبيقات آبل)
     @State private var paths = Array(repeating: NavigationPath(), count: 5)
     var body: some View {
@@ -48,9 +50,24 @@ struct RootView: View {
             }
             .scaleEffect(splash ? 0.96 : 1)
 
-            if splash { SplashView { withAnimation(.easeOut(duration: 0.45)) { splash = false } }.transition(.opacity.combined(with: .scale(scale: 1.08))).zIndex(1) }
+            // الإعلانات المنبثقة + إعلان الموقع + تنبيه التحديث — بعد الترحيب
+            if !splash {
+                NoticeOverlay { it in
+                    withAnimation { tab = 0 }
+                    paths[0].append(Dest.item(it))
+                }.zIndex(2)
+            }
+
+            if splash { SplashView { withAnimation(.easeOut(duration: 0.45)) { splash = false } }.transition(.opacity.combined(with: .scale(scale: 1.08))).zIndex(3) }
         }
         .background(DW.bg.ignoresSafeArea())
+        .task(id: splash) {
+            guard !splash else { return }
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            await Notices.shared.check()
+            await Account.shared.sync()
+        }
+        .onChange(of: phase) { p in if p == .background { Task { await Account.shared.sync() } } }
     }
 }
 
@@ -91,7 +108,7 @@ struct FloatingTabBar: View {
 }
 
 /// وجهات التنقّل
-enum Dest: Hashable { case item(Item), grid(id: String, kind: String, label: String), mine, profile, chat, bot, resume, settings }
+enum Dest: Hashable { case item(Item), grid(id: String, kind: String, label: String), mine, profile, chat, bot, resume, settings, account, downloads }
 
 extension View {
     /// نخفي شريط التبويب الأصليّ (عندنا شريط عائم) ونترك له مكان تحت المحتوى
@@ -109,6 +126,8 @@ extension View {
             case .bot: BotView()
             case .resume: ResumeView()
             case .settings: SettingsView()
+            case .account: AccountView()
+            case .downloads: DownloadsView()
             }
         }
     }

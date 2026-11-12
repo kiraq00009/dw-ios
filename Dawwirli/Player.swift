@@ -5,6 +5,8 @@ import UIKit
 struct Media {
     var kind: String; var id: String; var ext: String; var title: String
     var card: Item; var label: String = ""; var season: Int? = nil; var episode: Int? = nil; var startAt: Double = 0
+    /// ملفّ منزَّل على الجهاز — يشتغل بلا نت
+    var local: URL? = nil
 }
 
 /// التشغيل بمشغّل آبل نفسه (ملء الشاشة، AirPlay، صورة داخل صورة، شاشة القفل).
@@ -33,6 +35,13 @@ enum Player {
         } else { movie(r.card) }
     }
     static func live(_ ch: Channel) { present(PlayerVC(live: ch)) }
+    /// تشغيل نسخة منزَّلة (بلا نت)
+    static func offline(_ r: DLRec) {
+        let p = Store.shared.pos(r.kind, r.mid)
+        let start = (p.map { $0.t / max(1, $0.d) < 0.92 ? $0.t : 0 }) ?? 0
+        present(PlayerVC(queue: [Media(kind: r.kind, id: r.mid, ext: r.ext, title: r.title, card: r.card, label: r.label,
+                                       season: r.season, episode: r.episode, startAt: start, local: DL.file(r.key))], index: 0))
+    }
 
     static func present(_ vc: UIViewController) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -132,6 +141,16 @@ final class PlayerVC: AVPlayerViewController {
         }
         guard let m = cur else { return }
         nextBtn.isHidden = !(m.kind == "series" && index + 1 < queue.count)
+        // نسخة منزَّلة: تشتغل من الجهاز مباشرة، وترجمتها المحفوظة ويّاها
+        if let f = m.local {
+            let sub = DL.sub(DL.key(m.kind, m.id, m.ext))
+            if FileManager.default.fileExists(atPath: sub.path) {
+                subTracks = [(label: "عربي (محفوظة)", url: sub.absoluteString)]; buildSubMenu()
+                if Prefs.subOn { Task { @MainActor in await self.selectSub(0, my: my, remember: false) } }
+            } else { buildSubMenu() }
+            setSource(f, my: my, start: m.startAt)
+            return
+        }
         let q = "kind=\(m.kind)&id=\(Api.enc(m.id))&ext=\(Api.enc(m.ext.lowercased()))"
         // الترجمة تتحمّل بالتوازي — كانت تأخّر بداية الفيلم لحدّ ما تنزل
         Task { @MainActor in await loadSubs(m, my) }
@@ -198,6 +217,7 @@ final class PlayerVC: AVPlayerViewController {
     /// تحويل السيرفر يحتاج ثواني بأوّل مرّة ⇒ نعيد المحاولة بهدوء بدل ما نفشل
     private func retry(_ url: URL, my: Int, start: Double) {
         attempts += 1
+        if url.isFileURL { msgLabel.text = "الملفّ المنزَّل ما يشتغل 😕\nامسحه من «تنزيلاتي» ونزّله من جديد"; return }
         if attempts > 30 { msgLabel.text = "تعذّر التشغيل 😕\nارجع وجرّب بعد شوي"; return }
         // /vod و/vodx يفشلون بس إذا الخطّ مشغول (٥٠٣ بعد ٢٥ث انتظار) — نكول هذا بصراحة؛ /hlsvod = تحويل أوّل مرّة
         let busy = !url.path.hasPrefix("/hlsvod")

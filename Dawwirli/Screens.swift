@@ -50,6 +50,7 @@ struct HomeView: View {
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 HStack(spacing: 8) {
+                    NavigationLink(value: Dest.downloads) { Image(systemName: "arrow.down.circle.fill").font(.system(size: 17)).foregroundStyle(Color.white).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
                     NavigationLink(value: Dest.bot) { Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(DW.am).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
                     NavigationLink(value: Dest.profile) { Image(systemName: "person.crop.circle.fill").font(.system(size: 18)).foregroundStyle(Color.white).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
                 }

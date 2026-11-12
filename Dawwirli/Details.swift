@@ -49,6 +49,7 @@ struct DetailsView: View {
                             }.buttonStyle(.plain)
                         }
                     }
+                    if !item.isSeries { DLButton(media: Media(kind: "movie", id: item.id, ext: item.ext, title: item.title, card: item)) }
                     if !plot.isEmpty { Text(plot).font(.cairo(14)).foregroundStyle(DW.tx2).lineSpacing(4) }
                     if !cast.isEmpty { Text("بطولة: " + cast).font(.cairo(12.5)).foregroundStyle(DW.tx3).lineLimit(2) }
                 }
@@ -142,8 +143,12 @@ struct DetailsView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 7).contentShape(Rectangle())
+                    .padding(.leading, 16).padding(.trailing, 52).padding(.vertical, 7).contentShape(Rectangle())
                 }.buttonStyle(.plain)
+                .overlay(alignment: .trailing) {
+                    DLButton(media: Media(kind: "series", id: e.id, ext: e.ext, title: item.title, card: item, label: "م\(e.season) ح\(e.num)", season: e.season, episode: e.num), compact: true)
+                        .padding(.trailing, 8)
+                }
             }
         }
     }

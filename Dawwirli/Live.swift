@@ -203,7 +203,6 @@ private struct SportsTV: View {
                 ZStack {
                     DW.s2
                     Img(url: Api.img(c.ch.logo), mode: .fit).padding(18)
-                    Snap(url: Api.snap(c.id)).id("\(c.id)-\(snapTick)")
                     LinearGradient(colors: [Color.clear, Color.black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
                 }
                 .aspectRatio(16/9, contentMode: .fit)

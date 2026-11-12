@@ -226,6 +226,12 @@ struct Loader<T, C: View>: View {
                     Text("تعذّر الاتّصال بسيرفر دورلي").font(.cairo(15)).foregroundStyle(DW.tx2)
                     Text("تأكّد من الإنترنت وجرّب مرّة ثانية").font(.cairo(13)).foregroundStyle(DW.tx3)
                     Button("إعادة المحاولة") { Task { await run() } }.font(.cairo(14, .bold)).buttonStyle(.borderedProminent).tint(DW.am).foregroundStyle(DW.onAm)
+                    if !DL.shared.done.isEmpty {
+                        NavigationLink(value: Dest.downloads) {
+                            Label("تنزيلاتي — شوفها بلا نت", systemImage: "arrow.down.circle.fill").font(.cairo(14, .bold)).foregroundStyle(Color.white)
+                                .padding(.horizontal, 18).frame(height: 44).overlay(Capsule().stroke(Color(white: 1, opacity: 0.25)))
+                        }.buttonStyle(.plain).padding(.top, 6)
+                    }
                 }.frame(maxWidth: .infinity).padding(.top, 80)
             } else { ProgressView().tint(DW.am).frame(maxWidth: .infinity).padding(.top, 80) }
         }

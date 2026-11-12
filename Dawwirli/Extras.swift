@@ -1,0 +1,574 @@
+import SwiftUI
+import AVFoundation
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MARK: - الحساب (نفس حسابات الموقع: اسم مستخدم + كود سرّيّ يولّده السيرفر)
+// ═══════════════════════════════════════════════════════════════════════════
+@MainActor
+final class Account: ObservableObject {
+    static let shared = Account()
+    @Published var user: String = UserDefaults.standard.string(forKey: "dw_acc_user") ?? ""
+    @Published var token: String = UserDefaults.standard.string(forKey: "dw_acc_token") ?? ""
+    @Published var lastSync: Date? = nil
+    var signedIn: Bool { !token.isEmpty }
+
+    private func set(_ u: String, _ t: String) {
+        user = u; token = t
+        UserDefaults.standard.set(u, forKey: "dw_acc_user"); UserDefaults.standard.set(t, forKey: "dw_acc_token")
+    }
+
+    static func errText(_ code: String) -> String {
+        switch code {
+        case "short_name": return "الاسم قصير — ٣ أحرف على الأقلّ."
+        case "taken": return "هذا الاسم محجوز، جرّب غيره."
+        case "device_limit": return "وصلت الحدّ الأعلى للحسابات من هذا الجهاز."
+        case "bad_login": return "الاسم أو الكود غلط."
+        case "too_many": return "محاولات هواية — انتظر ربع ساعة وجرّب."
+        case "banned": return "هذا الحساب موقوف."
+        default: return "تعذّر الاتّصال بالسيرفر — جرّب مرّة ثانية."
+        }
+    }
+
+    /// POST يرجّع رمز الحالة والجسم (حتى لو خطأ) — نحتاج رمز الخطأ من السيرفر
+    private func call(_ path: String, _ body: J) async -> (Int, J) {
+        guard let u = URL(string: Cfg.base + path), let data = try? JSONSerialization.data(withJSONObject: body) else { return (0, [:]) }
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = data
+        guard let res = try? await Api.session.data(for: r), let h = res.1 as? HTTPURLResponse else { return (0, [:]) }
+        let j = ((try? JSONSerialization.jsonObject(with: res.0)) as? J) ?? [:]
+        return (h.statusCode, j)
+    }
+
+    // ── صيغة الموقع: favs = {id: {id,name,poster,kind,ext,rating,at}} · resume = {"movie:ID": {t,d,at,name,poster,kind,id,ext}}
+    private func favsMap() -> J {
+        var m = J(); let now = Date().timeIntervalSince1970 * 1000
+        for it in Store.shared.fav {
+            let o: J = ["id": it.id, "name": it.name, "poster": it.poster, "kind": it.kind, "ext": it.ext, "rating": it.rating, "at": now]
+            m[it.id] = o
+        }
+        return m
+    }
+    private func resumeMap() -> J {
+        var m = J()
+        for r in Store.shared.resume.values where r.kind == "movie" {
+            let o: J = ["t": r.t, "d": r.d, "at": r.at * 1000, "name": r.card.name, "poster": r.card.poster, "kind": "movie", "id": r.id, "ext": r.ext, "episodes": NSNull(), "epIndex": -1]
+            m["movie:" + r.id] = o
+        }
+        return m
+    }
+    private func apply(_ d: J) {
+        if let f = d["favs"] as? J {
+            let items = f.values.compactMap { $0 as? J }.filter { let k = Api.str($0, "kind"); return k == "movie" || k == "series" }.map(Api.item)
+            Store.shared.mergeFavs(items)
+        }
+        if let r = d["resume"] as? J {
+            var recs = [ResumeRec]()
+            for (k, v) in r {
+                guard k.hasPrefix("movie:"), let o = v as? J, Api.str(o, "kind") == "movie" else { continue }
+                let t = (o["t"] as? NSNumber)?.doubleValue ?? 0, dur = (o["d"] as? NSNumber)?.doubleValue ?? 0, at = ((o["at"] as? NSNumber)?.doubleValue ?? 0) / 1000
+                let id = Api.str(o, "id"); if id.isEmpty || dur <= 0 { continue }
+                let ext = Api.str(o, "ext").isEmpty ? "mp4" : Api.str(o, "ext")
+                recs.append(ResumeRec(kind: "movie", id: id, ext: ext, t: t, d: dur, at: at,
+                                      card: Item(id: id, kind: "movie", name: Api.str(o, "name"), poster: Api.str(o, "poster"), ext: ext)))
+            }
+            Store.shared.mergeResume(recs)
+        }
+    }
+
+    /// إنشاء حساب — يرجّع الكود السرّيّ (ينعرض مرّة وحدة) أو نصّ الخطأ
+    func signup(_ name: String) async -> (code: String?, err: String?) {
+        let (st, d) = await call("/api/acc/signup", ["user": name, "device": Api.dev, "favs": favsMap(), "resume": resumeMap()])
+        guard st == 200, (d["ok"] as? Bool) == true else { return (nil, Account.errText(Api.str(d, "error"))) }
+        set(Api.str(d, "user"), Api.str(d, "token")); lastSync = Date()
+        return (Api.str(d, "code"), nil)
+    }
+    func login(_ name: String, _ code: String) async -> String? {
+        let (st, d) = await call("/api/acc/login", ["user": name, "code": code, "device": Api.dev, "favs": favsMap(), "resume": resumeMap()])
+        guard st == 200, (d["ok"] as? Bool) == true else { return Account.errText(Api.str(d, "error")) }
+        set(Api.str(d, "user"), Api.str(d, "token")); apply(d); lastSync = Date()
+        return nil
+    }
+    func logout() async {
+        let t = token; set("", "")
+        _ = await call("/api/acc/logout", ["token": t])
+    }
+    /// مزامنة القائمة ومواضع الأفلام مع الحساب (الأحدث يفوز) — الجلسة المنتهية تطلّعك
+    func sync() async {
+        guard signedIn else { return }
+        let (st, d) = await call("/api/acc/sync", ["token": token, "favs": favsMap(), "resume": resumeMap()])
+        guard st == 200 else { return }
+        if (d["ok"] as? Bool) == true { apply(d); lastSync = Date() } else { set("", "") }
+    }
+}
+
+struct AccountView: View {
+    @StateObject private var acc = Account.shared
+    @EnvironmentObject var store: Store
+    @State private var mode = 0          // 0 دخول · 1 حساب جديد
+    @State private var name = ""
+    @State private var code = ""
+    @State private var err = ""
+    @State private var busy = false
+    @State private var newCode = ""
+    @State private var copied = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                if !newCode.isEmpty { codeCard }
+                if acc.signedIn { signedIn } else { form }
+            }.padding(16)
+        }
+        .background(DWBackground().ignoresSafeArea())
+        .navigationTitle("حسابي").navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.immediately)
+    }
+
+    private var codeCard: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "key.fill").font(.system(size: 22)).foregroundStyle(DW.am)
+            Text("هذا كودك السرّيّ").font(.cairo(16, .heavy)).foregroundStyle(Color.white)
+            Text(newCode).font(.system(size: 30, weight: .black, design: .monospaced)).foregroundStyle(DW.am).textSelection(.enabled)
+                .padding(.horizontal, 18).padding(.vertical, 8).background(DW.am.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            Text("احفظه هسه — ما ينعرض مرّة ثانية. تدخل بيه من أيّ جهاز أو من الموقع.").font(.cairo(12.5)).foregroundStyle(DW.tx2).multilineTextAlignment(.center)
+            HStack(spacing: 10) {
+                Button { UIPasteboard.general.string = newCode; copied = true } label: {
+                    Label(copied ? "انّسخ ✓" : "نسخ الكود", systemImage: "doc.on.doc").font(.cairo(14, .bold)).foregroundStyle(DW.onAm)
+                        .padding(.horizontal, 18).frame(height: 44).background(DW.am, in: Capsule())
+                }.buttonStyle(.plain)
+                Button { newCode = "" } label: {
+                    Text("حفظته").font(.cairo(14, .bold)).foregroundStyle(Color.white).padding(.horizontal, 18).frame(height: 44).overlay(Capsule().stroke(Color(white: 1, opacity: 0.25)))
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(18).frame(maxWidth: .infinity).background(DW.s1, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DW.am.opacity(0.5)))
+    }
+
+    private var signedIn: some View {
+        VStack(spacing: 14) {
+            VStack(spacing: 6) {
+                Image(systemName: "person.crop.circle.badge.checkmark").font(.system(size: 44)).foregroundStyle(DW.green)
+                Text(acc.user).font(.cairo(22, .heavy)).foregroundStyle(Color.white)
+                Text("قائمتك ومواضع أفلامك تنحفظ بحسابك وتنتقل بين أجهزتك والموقع").font(.cairo(12.5)).foregroundStyle(DW.tx3).multilineTextAlignment(.center)
+            }.padding(.top, 8)
+            HStack(spacing: 10) {
+                box("\(store.fav.count)", "بقائمتي"); box("\(store.resume.count)", "شاهدتها")
+            }
+            Button {
+                busy = true; Task { await acc.sync(); busy = false }
+            } label: {
+                HStack(spacing: 8) { if busy { ProgressView().tint(DW.onAm) } else { Image(systemName: "arrow.triangle.2.circlepath") }; Text("مزامنة الآن").font(.cairo(15, .heavy)) }
+                    .foregroundStyle(DW.onAm).frame(maxWidth: .infinity).frame(height: 50).background(DW.am, in: Capsule())
+            }.buttonStyle(.plain).disabled(busy)
+            if let s = acc.lastSync { Text("آخر مزامنة: " + s.formatted(date: .omitted, time: .shortened)).font(.cairo(11.5)).foregroundStyle(DW.tx3) }
+            Button(role: .destructive) { Task { await acc.logout() } } label: {
+                Text("تسجيل الخروج").font(.cairo(14, .bold)).foregroundStyle(DW.red).frame(maxWidth: .infinity).frame(height: 46).overlay(Capsule().stroke(DW.red.opacity(0.5)))
+            }.buttonStyle(.plain)
+        }
+    }
+
+    private var form: some View {
+        VStack(spacing: 14) {
+            Picker("", selection: $mode) { Text("تسجيل دخول").tag(0); Text("حساب جديد").tag(1) }.pickerStyle(.segmented)
+            Text(mode == 0 ? "ادخل باسمك والكود اللي انطاك ايّاه دورلي." : "اختار اسم بس — بلا إيميل ولا رقم. دورلي ينطيك كود سرّيّ تدخل بيه.")
+                .font(.cairo(13)).foregroundStyle(DW.tx2).multilineTextAlignment(.center)
+            field("اسم المستخدم", text: $name, mono: false)
+            if mode == 0 { field("الكود السرّيّ  (مثل ABCD-2345)", text: $code, mono: true) }
+            if !err.isEmpty { Text(err).font(.cairo(13, .bold)).foregroundStyle(DW.red).multilineTextAlignment(.center) }
+            Button {
+                err = ""; busy = true
+                let n = name.trimmingCharacters(in: .whitespaces), c = code
+                Task {
+                    if mode == 0 { if let e = await acc.login(n, c) { err = e } }
+                    else { let r = await acc.signup(n); if let e = r.err { err = e } else { newCode = r.code ?? ""; copied = false } }
+                    busy = false
+                }
+            } label: {
+                HStack(spacing: 8) { if busy { ProgressView().tint(DW.onAm) }; Text(mode == 0 ? "دخول" : "سوّي الحساب").font(.cairo(15.5, .heavy)) }
+                    .foregroundStyle(DW.onAm).frame(maxWidth: .infinity).frame(height: 50).background(DW.am, in: Capsule())
+            }.buttonStyle(.plain).disabled(busy || name.trimmingCharacters(in: .whitespaces).count < 3 || (mode == 0 && code.count < 8))
+            Text("الحساب اختياريّ — التطبيق يشتغل كامل بدونه.").font(.cairo(11.5)).foregroundStyle(DW.tx3)
+        }
+    }
+
+    private func field(_ ph: String, text: Binding<String>, mono: Bool) -> some View {
+        TextField("", text: text, prompt: Text(ph).foregroundColor(DW.tx3))
+            .font(mono ? .system(size: 17, weight: .bold, design: .monospaced) : .cairo(16, .bold))
+            .foregroundStyle(Color.white).multilineTextAlignment(.center)
+            .textInputAutocapitalization(mono ? .characters : .never).autocorrectionDisabled()
+            .padding(.vertical, 13).padding(.horizontal, 14).background(DW.s2, in: RoundedRectangle(cornerRadius: 14))
+    }
+    private func box(_ v: String, _ l: String) -> some View {
+        VStack(spacing: 1) { Text(v).font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(Color.white); Text(l).font(.cairo(11)).foregroundStyle(DW.tx3) }
+            .frame(maxWidth: .infinity).padding(.vertical, 10).background(DW.s1, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MARK: - الإعلانات المنبثقة + إعلان الموقع + تنبيه التحديث (نفس اللي يطلع بالموقع)
+// ═══════════════════════════════════════════════════════════════════════════
+struct PopAd: Identifiable, Equatable {
+    var id: String; var title: String; var text: String; var badge: String; var poster: String; var backdrop: String
+    var btn: String; var url: String; var target: Item?; var dur: Double
+}
+struct UpdateInfo: Equatable { var version: String; var notes: String; var url: String }
+struct Announce: Equatable { var id: String; var text: String }
+
+@MainActor
+final class Notices: ObservableObject {
+    static let shared = Notices()
+    @Published var pop: PopAd? = nil
+    @Published var update: UpdateInfo? = nil
+    @Published var announce: Announce? = nil
+    private let ud = UserDefaults.standard
+
+    func check() async {
+        // ١) تحديث التطبيق
+        if let d = try? await Api.obj("/app-version.json", fresh: true), let ios = d["ios"] as? J {
+            let remote = Int(Api.str(ios, "build")) ?? 0
+            let mine = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0
+            let day = Int(Date().timeIntervalSince1970 / 86400)
+            if remote > mine, ud.integer(forKey: "dw_upd_snooze") != day {
+                let u = Api.str(ios, "url")
+                update = UpdateInfo(version: Api.str(ios, "version"), notes: Api.str(ios, "notes"), url: u.hasPrefix("http") ? u : Cfg.base + u)
+            }
+        }
+        // ٢) إعلان الموقع (شريط)
+        if let d = try? await Api.obj("/api/announce", fresh: true), (d["active"] as? Bool) == true {
+            let id = Api.str(d, "id"), text = Api.str(d, "text")
+            if !text.isEmpty, ud.string(forKey: "dw_ann_seen") != id { announce = Announce(id: id, text: text) }
+        }
+        // ٣) الإعلان المنبثق: أوّل إعلان مستحقّ (نفس قاعدة الموقع: gapDays=0 ⇒ مرّة وحدة لكلّ جهاز)
+        guard update == nil, let d = try? await Api.obj("/api/popad", fresh: true) else { return }
+        let now = Date().timeIntervalSince1970
+        for o in (d["items"] as? [J]) ?? [] {
+            let id = Api.str(o, "id"); if id.isEmpty { continue }
+            let last = ud.double(forKey: "dw_pop_" + id)
+            let gap = (o["gapDays"] as? NSNumber)?.doubleValue ?? 0
+            if last > 0 && (gap <= 0 || now - last < gap * 86400) { continue }
+            var target: Item? = nil
+            if let t = o["target"] as? J, !Api.str(t, "id").isEmpty { target = Api.item(t) }
+            ud.set(now, forKey: "dw_pop_" + id)
+            pop = PopAd(id: id, title: Api.str(o, "title"), text: Api.str(o, "text"), badge: Api.str(o, "badge"), poster: Api.str(o, "poster"),
+                        backdrop: Api.str(o, "backdrop"), btn: Api.str(o, "btn"), url: Api.str(o, "url"), target: target,
+                        dur: max(5, (o["dur"] as? NSNumber)?.doubleValue ?? 10))
+            event(id, "view")
+            break
+        }
+    }
+    func event(_ id: String, _ ev: String) { Task { _ = try? await Api.post("/api/popad/ev", ["id": id, "ev": ev]) } }
+    func closePop(_ ev: String) { if let p = pop { event(p.id, ev) }; withAnimation(.easeOut(duration: 0.25)) { pop = nil } }
+    func snoozeUpdate() { ud.set(Int(Date().timeIntervalSince1970 / 86400), forKey: "dw_upd_snooze"); withAnimation { update = nil } }
+    func dismissAnnounce() { if let a = announce { ud.set(a.id, forKey: "dw_ann_seen") }; withAnimation { announce = nil } }
+}
+
+struct NoticeOverlay: View {
+    @StateObject private var n = Notices.shared
+    var open: (Item) -> Void
+    @Environment(\.openURL) private var openURL
+    @State private var left = 1.0
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if let a = n.announce {
+                HStack(spacing: 10) {
+                    Image(systemName: "megaphone.fill").foregroundStyle(DW.am)
+                    Text(a.text).font(.cairo(13, .bold)).foregroundStyle(Color.white).lineLimit(3)
+                    Spacer(minLength: 0)
+                    Button { n.dismissAnnounce() } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .heavy)).foregroundStyle(DW.tx2).frame(width: 30, height: 30) }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(DW.am.opacity(0.4)))
+                .padding(.horizontal, 12).padding(.top, 6)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            if let u = n.update { card(update: u) }
+            else if let p = n.pop { card(pop: p) }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: n.pop)
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: n.update)
+    }
+
+    private func shell<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        ZStack {
+            Color.black.opacity(0.62).ignoresSafeArea()
+            VStack(spacing: 0) { c() }
+                .frame(maxWidth: 340)
+                .background(DW.s1, in: RoundedRectangle(cornerRadius: 24))
+                .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color(white: 1, opacity: 0.12)))
+                .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
+                .padding(24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+    }
+
+    private func card(update u: UpdateInfo) -> some View {
+        shell {
+            VStack(spacing: 12) {
+                Image(systemName: "arrow.down.app.fill").font(.system(size: 40)).foregroundStyle(DW.am).padding(.top, 22)
+                Text("تحديث جديد لدورلي" + (u.version.isEmpty ? "" : "  \(u.version)")).font(.cairo(18, .heavy)).foregroundStyle(Color.white)
+                if !u.notes.isEmpty { Text(u.notes).font(.cairo(13.5)).foregroundStyle(DW.tx2).multilineTextAlignment(.center).padding(.horizontal, 18) }
+                Button { if let x = URL(string: u.url) { openURL(x) }; n.snoozeUpdate() } label: {
+                    Text("نزّل التحديث").font(.cairo(15.5, .heavy)).foregroundStyle(DW.onAm).frame(maxWidth: .infinity).frame(height: 48).background(DW.am, in: Capsule())
+                }.buttonStyle(.plain).padding(.horizontal, 18)
+                Button { n.snoozeUpdate() } label: { Text("بعدين").font(.cairo(13.5, .bold)).foregroundStyle(DW.tx3) }.padding(.bottom, 16)
+            }
+        }
+    }
+
+    private func card(pop p: PopAd) -> some View {
+        shell {
+            ZStack(alignment: .topTrailing) {
+                VStack(spacing: 0) {
+                    let art = p.backdrop.isEmpty ? p.poster : p.backdrop
+                    if !art.isEmpty {
+                        Color.clear.frame(height: p.backdrop.isEmpty ? 250 : 170)
+                            .overlay(Img(url: Api.img(art, "w500"), mode: p.backdrop.isEmpty && p.poster.hasPrefix("/") ? .fit : .fill)).clipped()
+                            .overlay(LinearGradient(colors: [Color.clear, DW.s1], startPoint: .center, endPoint: .bottom))
+                    }
+                    VStack(spacing: 10) {
+                        if !p.badge.isEmpty {
+                            Text(p.badge).font(.cairo(11.5, .bold)).foregroundStyle(DW.am).padding(.horizontal, 10).padding(.vertical, 3)
+                                .background(DW.am.opacity(0.14), in: Capsule()).overlay(Capsule().stroke(DW.am.opacity(0.4)))
+                        }
+                        if !p.title.isEmpty { Text(Api.clean(p.title).isEmpty ? p.title : Api.clean(p.title)).font(.cairo(19, .heavy)).foregroundStyle(Color.white).multilineTextAlignment(.center) }
+                        if !p.text.isEmpty { Text(p.text).font(.cairo(13.5)).foregroundStyle(DW.tx2).multilineTextAlignment(.center).lineSpacing(3) }
+                        if p.target != nil || !p.url.isEmpty {
+                            Button {
+                                let t = p.target, u = p.url
+                                n.closePop("click")
+                                if let t { open(t) } else if let x = URL(string: u.hasPrefix("http") ? u : Cfg.base + u) { openURL(x) }
+                            } label: {
+                                Text(p.btn.isEmpty ? "شاهد الآن" : p.btn).font(.cairo(15.5, .heavy)).foregroundStyle(DW.onAm)
+                                    .frame(maxWidth: .infinity).frame(height: 48).background(DW.am, in: Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                        // شريط العدّ: يسدّ الإعلان لحاله لمّا يخلص
+                        GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(Color(white: 1, opacity: 0.12)); Capsule().fill(DW.am).frame(width: g.size.width * left) } }
+                            .frame(height: 3).environment(\.layoutDirection, .leftToRight)
+                    }.padding(.horizontal, 18).padding(.top, art.isEmpty ? 22 : 4).padding(.bottom, 16)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+                Button { n.closePop("close") } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Color.white)
+                        .frame(width: 34, height: 34).background(Color.black.opacity(0.55), in: Circle())
+                }.padding(10)
+            }
+        }
+        .onAppear {
+            left = 1
+            withAnimation(.linear(duration: p.dur)) { left = 0 }
+            let id = p.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + p.dur) { if n.pop?.id == id { n.closePop("close") } }
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MARK: - التنزيلات (مشاهدة بلا نت)
+// ═══════════════════════════════════════════════════════════════════════════
+struct DLRec: Codable, Identifiable, Hashable {
+    var key: String; var kind: String; var mid: String; var ext: String; var title: String; var label: String
+    var card: Item; var size: Int64; var at: Double
+    var season: Int? = nil; var episode: Int? = nil
+    var id: String { key }
+}
+
+final class DL: NSObject, ObservableObject, URLSessionDownloadDelegate {
+    static let shared = DL()
+    @Published var done: [DLRec] = []
+    @Published var progress: [String: Double] = [:]
+    private var pending: [String: DLRec] = [:]
+    private let ud = UserDefaults.standard
+    private var session: URLSession!
+
+    static let dir: URL = {
+        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("dl", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    static func key(_ kind: String, _ id: String, _ ext: String) -> String { "\(kind)_\(id)_\(ext.lowercased())" }
+    static func file(_ key: String) -> URL { dir.appendingPathComponent(key + ".mp4") }
+    static func sub(_ key: String) -> URL { dir.appendingPathComponent(key + ".vtt") }
+
+    override init() {
+        super.init()
+        if let x = ud.data(forKey: "dw_dl"), let v = try? JSONDecoder().decode([DLRec].self, from: x) {
+            done = v.filter { FileManager.default.fileExists(atPath: DL.file($0.key).path) }
+        }
+        if let x = ud.data(forKey: "dw_dl_pending"), let v = try? JSONDecoder().decode([String: DLRec].self, from: x) { pending = v }
+        // جلسة خلفيّة: التنزيل يكمّل حتى لو طلعت من التطبيق
+        let c = URLSessionConfiguration.background(withIdentifier: "watch.dawwirli.app.dl")
+        c.isDiscretionary = false; c.sessionSendsLaunchEvents = false
+        c.httpAdditionalHeaders = ["User-Agent": "Dawwirli-iOS/1.6"]
+        session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
+        session.getTasksWithCompletionHandler { [weak self] _, _, dls in
+            let live = Set(dls.compactMap { $0.taskDescription })
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for k in live { if self.progress[k] == nil { self.progress[k] = 0 } }
+                // تنزيلات معلّقة بلا مهمّة حيّة (التطبيق انسدّ قسرًا) ⇒ ننظّفها
+                let dead = self.pending.keys.filter { !live.contains($0) }
+                for k in dead { self.pending.removeValue(forKey: k) }
+                self.savePending()
+            }
+        }
+    }
+
+    private func saveDone() { if let x = try? JSONEncoder().encode(done) { ud.set(x, forKey: "dw_dl") } }
+    private func savePending() { if let x = try? JSONEncoder().encode(pending) { ud.set(x, forKey: "dw_dl_pending") } }
+    func has(_ key: String) -> Bool { done.contains { $0.key == key } }
+    func rec(_ key: String) -> DLRec? { done.first { $0.key == key } }
+    var totalBytes: Int64 { done.reduce(0) { $0 + $1.size } }
+
+    /// يبدأ التنزيل — يرجّع نصّ الخطأ إذا ما گدر (nil = بدأ)
+    @MainActor
+    func start(_ m: Media) async -> String? {
+        let key = DL.key(m.kind, m.id, m.ext)
+        if progress[key] != nil || has(key) { return nil }
+        guard let u = URL(string: Cfg.base + "/download/" + Api.enc(key) + "?name=" + Api.enc(m.title)) else { return "رابط غلط" }
+        // السيرفر ينزّل بس الأعمال اللي عنده نسخة جاهزة على قرصه (حتى ما يمسك خطّ المزوّد) — نسأله أوّل
+        var rq = URLRequest(url: u); rq.setValue("bytes=0-1", forHTTPHeaderField: "Range"); rq.timeoutInterval = 12
+        let code = ((try? await Api.session.data(for: rq))?.1 as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 || code == 206 else {
+            return code == 404 ? "هذا العمل ما مجهّز للتنزيل بعد.\nشغّله مرّة للآخر وجرّب بعدين." : "تعذّر التنزيل هسه — جرّب بعد شوي"
+        }
+        pending[key] = DLRec(key: key, kind: m.kind, mid: m.id, ext: m.ext, title: m.title, label: m.label, card: m.card, size: 0,
+                             at: Date().timeIntervalSince1970, season: m.season, episode: m.episode)
+        savePending(); progress[key] = 0
+        let t = session.downloadTask(with: u); t.taskDescription = key; t.resume()
+        // الترجمة العربيّة تنحفظ ويّا الفيلم
+        Task {
+            let r = await Api.subtitles(kind: m.kind, id: m.id, title: m.title, season: m.season, episode: m.episode)
+            if let f = r.tracks.first, let su = URL(string: f.url), let d = try? await Api.session.data(from: su) { try? d.0.write(to: DL.sub(key)) }
+        }
+        return nil
+    }
+
+    @MainActor
+    func cancel(_ key: String) {
+        session.getTasksWithCompletionHandler { _, _, dls in dls.filter { $0.taskDescription == key }.forEach { $0.cancel() } }
+        progress.removeValue(forKey: key); pending.removeValue(forKey: key); savePending()
+    }
+    @MainActor
+    func remove(_ key: String) {
+        try? FileManager.default.removeItem(at: DL.file(key)); try? FileManager.default.removeItem(at: DL.sub(key))
+        done.removeAll { $0.key == key }; saveDone()
+    }
+
+    private func finish(_ key: String, ok: Bool, size: Int64) {
+        progress.removeValue(forKey: key)
+        if ok, var r = pending[key] { r.size = size; r.at = Date().timeIntervalSince1970; done.removeAll { $0.key == key }; done.insert(r, at: 0); saveDone() }
+        pending.removeValue(forKey: key); savePending()
+    }
+
+    // ── URLSessionDownloadDelegate (تُنادى من خيط الخلفيّة)
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard let k = downloadTask.taskDescription, totalBytesExpectedToWrite > 0 else { return }
+        let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        DispatchQueue.main.async { if self.progress[k] != nil { self.progress[k] = p } }
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let k = downloadTask.taskDescription else { return }
+        let code = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        let dst = DL.file(k)
+        var size: Int64 = 0
+        if code == 200 || code == 206 {
+            try? FileManager.default.removeItem(at: dst)
+            if (try? FileManager.default.moveItem(at: location, to: dst)) != nil {
+                size = ((try? FileManager.default.attributesOfItem(atPath: dst.path))?[.size] as? NSNumber)?.int64Value ?? 0
+            }
+        }
+        DispatchQueue.main.async { self.finish(k, ok: size > 200_000, size: size) }
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let k = task.taskDescription, error != nil else { return }
+        DispatchQueue.main.async { self.finish(k, ok: false, size: 0) }
+    }
+}
+
+/// زرّ التنزيل: ⬇︎ ← نسبة ← ✓ (ضغطة ثانية على ✓ تشغّل النسخة المنزَّلة)
+struct DLButton: View {
+    let media: Media
+    var compact = false
+    @StateObject private var dl = DL.shared
+    @State private var err = ""
+    @State private var asking = false
+    private var key: String { DL.key(media.kind, media.id, media.ext) }
+
+    var body: some View {
+        let p = dl.progress[key], have = dl.has(key)
+        VStack(spacing: 6) {
+            Button {
+                if have { if let r = dl.rec(key) { Player.offline(r) } }
+                else if p != nil { dl.cancel(key) }
+                else { err = ""; asking = true; Task { if let e = await dl.start(media) { err = e }; asking = false } }
+            } label: {
+                if compact {
+                    ZStack {
+                        if let p { Circle().trim(from: 0, to: max(0.03, p)).stroke(DW.am, lineWidth: 2.5).rotationEffect(.degrees(-90)).frame(width: 26, height: 26) }
+                        Image(systemName: have ? "checkmark.circle.fill" : (p != nil ? "stop.fill" : "arrow.down.circle"))
+                            .font(.system(size: p != nil ? 9 : 22)).foregroundStyle(have ? DW.green : (err.isEmpty ? DW.tx2 : DW.red))
+                    }.frame(width: 40, height: 40).contentShape(Rectangle())
+                } else {
+                    HStack(spacing: 8) {
+                        if asking { ProgressView().tint(Color.white) }
+                        else { Image(systemName: have ? "checkmark.circle.fill" : (p != nil ? "stop.circle" : "arrow.down.circle")) }
+                        Text(have ? "منزَّل — شغّله بلا نت" : (p.map { "جارِ التنزيل  \(Int($0 * 100))٪  (اضغط للإلغاء)" } ?? "تنزيل للمشاهدة بلا نت")).font(.cairo(14, .bold)).lineLimit(1)
+                    }
+                    .foregroundStyle(have ? DW.green : Color.white).frame(maxWidth: .infinity).frame(height: 46)
+                    .overlay(Capsule().stroke(have ? DW.green.opacity(0.6) : Color(white: 1, opacity: 0.2)))
+                }
+            }.buttonStyle(.plain)
+            if !err.isEmpty && !compact { Text(err).font(.cairo(12)).foregroundStyle(DW.red).multilineTextAlignment(.center) }
+        }
+    }
+}
+
+struct DownloadsView: View {
+    @StateObject private var dl = DL.shared
+    private func mb(_ b: Int64) -> String { b >= 1_073_741_824 ? String(format: "%.1f GB", Double(b) / 1_073_741_824) : String(format: "%.0f MB", Double(b) / 1_048_576) }
+    var body: some View {
+        ScrollView {
+            if dl.done.isEmpty && dl.progress.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle").font(.system(size: 44)).foregroundStyle(DW.tx3)
+                    Text("ما عندك تنزيلات بعد").font(.cairo(16, .heavy)).foregroundStyle(Color.white)
+                    Text("افتح أيّ فيلم أو حلقة واضغط «تنزيل» — وتشوفه بلا نت.").font(.cairo(13)).foregroundStyle(DW.tx3).multilineTextAlignment(.center)
+                }.padding(.top, 70).padding(.horizontal, 30)
+            }
+            LazyVStack(spacing: 10) {
+                ForEach(dl.progress.keys.sorted(), id: \.self) { k in
+                    HStack(spacing: 12) {
+                        ProgressView(value: dl.progress[k] ?? 0).tint(DW.am)
+                        Text("\(Int((dl.progress[k] ?? 0) * 100))٪").font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(DW.tx2).frame(width: 44)
+                        Button { dl.cancel(k) } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 22)).foregroundStyle(DW.tx3) }.buttonStyle(.plain)
+                    }.padding(14).background(DW.s1, in: RoundedRectangle(cornerRadius: 14))
+                }
+                ForEach(dl.done) { r in
+                    HStack(spacing: 12) {
+                        Button { Player.offline(r) } label: {
+                            HStack(spacing: 12) {
+                                Color.clear.frame(width: 64, height: 92).overlay(Img(url: Api.img(r.card.poster))).clipShape(RoundedRectangle(cornerRadius: 10))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(r.title).font(.cairo(14.5, .bold)).foregroundStyle(Color.white).lineLimit(2).multilineTextAlignment(.leading)
+                                    if !r.label.isEmpty { Text(r.label).font(.cairo(12, .bold)).foregroundStyle(DW.am) }
+                                    Text(mb(r.size)).font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(DW.tx3)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "play.circle.fill").font(.system(size: 30)).foregroundStyle(DW.am)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Button { withAnimation { dl.remove(r.key) } } label: { Image(systemName: "trash").font(.system(size: 16)).foregroundStyle(DW.red).frame(width: 40, height: 40) }.buttonStyle(.plain)
+                    }
+                    .padding(10).background(DW.s1, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }.padding(16)
+            if !dl.done.isEmpty { Text("المجموع: \(mb(dl.totalBytes)) على جهازك").font(.cairo(12)).foregroundStyle(DW.tx3).padding(.bottom, 20) }
+        }
+        .background(DWBackground().ignoresSafeArea())
+        .navigationTitle("تنزيلاتي").navigationBarTitleDisplayMode(.inline)
+    }
+}

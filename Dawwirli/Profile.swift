@@ -27,6 +27,8 @@ struct ProfileView: View {
     @EnvironmentObject var store: Store
     @AppStorage("dw_chat_name") private var name = ""
     @State private var editing = false
+    @StateObject private var acc = Account.shared
+    @StateObject private var dl = DL.shared
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -56,6 +58,11 @@ struct ProfileView: View {
                 }
                 .padding(.top, 10)
 
+                group {
+                    row("person.badge.key.fill", acc.signedIn ? "حسابي: \(acc.user)" : "تسجيل دخول / حساب جديد",
+                        acc.signedIn ? "قائمتك تتزامن بين أجهزتك والموقع" : "احفظ قائمتك وكمّل من أيّ جهاز — نفس حساب الموقع", DW.green, dest: .account)
+                    row("arrow.down.circle.fill", "تنزيلاتي", dl.done.isEmpty ? "نزّل وشوف بلا نت" : "\(dl.done.count) عمل على جهازك", Color(red: 0.25, green: 0.55, blue: 1), dest: .downloads)
+                }
                 group {
                     row("message.fill", "الدعم المباشر", "كلّم فريق دورلي — نردّ عليك هنا", DW.am, dest: .chat)
                     row("sparkles", "مساعد دورلي", "يختارلك شي يناسب مزاجك، ويدوّر لك", Color(red: 0.55, green: 0.45, blue: 1), dest: .bot)

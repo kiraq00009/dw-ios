@@ -290,9 +290,31 @@ final class Store: ObservableObject {
     }
     func isFav(_ it: Item) -> Bool { fav.contains { $0.id == it.id && $0.kind == it.kind } }
     @discardableResult func toggle(_ it: Item) -> Bool {
-        if isFav(it) { fav.removeAll { $0.id == it.id && $0.kind == it.kind } } else { fav.insert(it, at: 0) }
+        // اللي نشيله من القائمة نتذكّره — حتى مزامنة الحساب ما ترجّعه
+        var gone = Set(d.stringArray(forKey: "dw_fav_removed") ?? [])
+        let k = it.kind + ":" + it.id
+        if isFav(it) { fav.removeAll { $0.id == it.id && $0.kind == it.kind }; gone.insert(k) } else { fav.insert(it, at: 0); gone.remove(k) }
+        d.set(Array(Array(gone).suffix(400)), forKey: "dw_fav_removed")
         if let x = try? JSONEncoder().encode(Array(fav.prefix(200))) { d.set(x, forKey: "fav") }
         return isFav(it)
+    }
+    /// قائمة الحساب (من أجهزة ثانية أو الموقع) — نضيف اللي ما عندنا
+    func mergeFavs(_ remote: [Item]) {
+        let gone = Set(d.stringArray(forKey: "dw_fav_removed") ?? [])
+        var changed = false
+        for it in remote where !it.id.isEmpty && !it.poster.isEmpty && !gone.contains(it.kind + ":" + it.id) && !isFav(it) {
+            fav.append(it); changed = true
+        }
+        if changed, let x = try? JSONEncoder().encode(Array(fav.prefix(200))) { d.set(x, forKey: "fav") }
+    }
+    /// مواضع المشاهدة من الحساب — الأحدث يفوز
+    func mergeResume(_ recs: [ResumeRec]) {
+        var changed = false
+        for r in recs {
+            if let cur = resume[r.key], cur.at >= r.at { continue }
+            resume[r.key] = r; changed = true
+        }
+        if changed, let x = try? JSONEncoder().encode(resume) { d.set(x, forKey: "resume") }
     }
     func save(_ r: ResumeRec) {
         resume[r.key] = r
