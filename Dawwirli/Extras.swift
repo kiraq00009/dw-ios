@@ -433,7 +433,7 @@ final class DL: NSObject, ObservableObject, URLSessionDownloadDelegate {
         var rq = URLRequest(url: u); rq.setValue("bytes=0-1", forHTTPHeaderField: "Range"); rq.timeoutInterval = 12
         let code = ((try? await Api.session.data(for: rq))?.1 as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 || code == 206 else {
-            return code == 404 ? "هذا العمل ما مجهّز للتنزيل بعد.\nشغّله مرّة للآخر وجرّب بعدين." : "تعذّر التنزيل هسه — جرّب بعد شوي"
+            return code == 404 ? "هذا العمل ما عندنا نسخة منه جاهزة للتنزيل بعد.\nالتنزيل يشتغل للأعمال المحفوظة على سيرفرنا — والباقي تشوفه أونلاين." : "تعذّر التنزيل هسه — جرّب بعد شوي"
         }
         pending[key] = DLRec(key: key, kind: m.kind, mid: m.id, ext: m.ext, title: m.title, label: m.label, card: m.card, size: 0,
                              at: Date().timeIntervalSince1970, season: m.season, episode: m.episode)
@@ -489,40 +489,105 @@ final class DL: NSObject, ObservableObject, URLSessionDownloadDelegate {
     }
 }
 
-/// زرّ التنزيل: ⬇︎ ← نسبة ← ✓ (ضغطة ثانية على ✓ تشغّل النسخة المنزَّلة)
+/// زرّ التنزيل: تنزيل ← نسبة ← منزَّل (ضغطة على «منزَّل» تشغّل النسخة بلا نت)
 struct DLButton: View {
     let media: Media
     var compact = false
-    @StateObject private var dl = DL.shared
+    @ObservedObject private var dl = DL.shared
     @State private var err = ""
     @State private var asking = false
     private var key: String { DL.key(media.kind, media.id, media.ext) }
 
+    private func tap(_ have: Bool, _ running: Bool) {
+        if have { if let r = dl.rec(key) { Player.offline(r) } }
+        else if running { dl.cancel(key) }
+        else if !asking { asking = true; Task { if let e = await dl.start(media) { err = e }; asking = false } }
+    }
+
     var body: some View {
         let p = dl.progress[key], have = dl.has(key)
-        VStack(spacing: 6) {
-            Button {
-                if have { if let r = dl.rec(key) { Player.offline(r) } }
-                else if p != nil { dl.cancel(key) }
-                else { err = ""; asking = true; Task { if let e = await dl.start(media) { err = e }; asking = false } }
-            } label: {
-                if compact {
-                    ZStack {
-                        if let p { Circle().trim(from: 0, to: max(0.03, p)).stroke(DW.am, lineWidth: 2.5).rotationEffect(.degrees(-90)).frame(width: 26, height: 26) }
-                        Image(systemName: have ? "checkmark.circle.fill" : (p != nil ? "stop.fill" : "arrow.down.circle"))
-                            .font(.system(size: p != nil ? 9 : 22)).foregroundStyle(have ? DW.green : (err.isEmpty ? DW.tx2 : DW.red))
-                    }.frame(width: 40, height: 40).contentShape(Rectangle())
-                } else {
-                    HStack(spacing: 8) {
-                        if asking { ProgressView().tint(Color.white) }
-                        else { Image(systemName: have ? "checkmark.circle.fill" : (p != nil ? "stop.circle" : "arrow.down.circle")) }
-                        Text(have ? "منزَّل — شغّله بلا نت" : (p.map { "جارِ التنزيل  \(Int($0 * 100))٪  (اضغط للإلغاء)" } ?? "تنزيل للمشاهدة بلا نت")).font(.cairo(14, .bold)).lineLimit(1)
-                    }
-                    .foregroundStyle(have ? DW.green : Color.white).frame(maxWidth: .infinity).frame(height: 46)
-                    .overlay(Capsule().stroke(have ? DW.green.opacity(0.6) : Color(white: 1, opacity: 0.2)))
+        let tint = have ? DW.green : DW.am
+        Button { tap(have, p != nil) } label: {
+            if compact {
+                HStack(spacing: 5) {
+                    if asking { ProgressView().controlSize(.small).tint(DW.am) }
+                    else { Image(systemName: have ? "checkmark.circle.fill" : (p != nil ? "xmark" : "arrow.down.to.line")).font(.system(size: 12, weight: .bold)) }
+                    Text(have ? "منزَّلة" : (p.map { "\(Int($0 * 100))٪" } ?? "تنزيل")).font(.cairo(11.5, .bold)).lineLimit(1)
                 }
-            }.buttonStyle(.plain)
-            if !err.isEmpty && !compact { Text(err).font(.cairo(12)).foregroundStyle(DW.red).multilineTextAlignment(.center) }
+                .foregroundStyle(tint)
+                .padding(.horizontal, 10).frame(height: 30)
+                .background(tint.opacity(0.13), in: Capsule())
+                .overlay(Capsule().stroke(tint.opacity(0.35)))
+                .contentShape(Rectangle())
+            } else {
+                HStack(spacing: 12) {
+                    ZStack {
+                        if asking { ProgressView().tint(DW.am) }
+                        else { Image(systemName: have ? "checkmark" : (p != nil ? "xmark" : "arrow.down.to.line")).font(.system(size: 16, weight: .bold)).foregroundStyle(tint) }
+                    }
+                    .frame(width: 38, height: 38).background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(have ? "منزَّل على جهازك" : (p != nil ? "جارِ التنزيل…" : "تنزيل")).font(.cairo(14.5, .heavy)).foregroundStyle(Color.white)
+                        Text(have ? "اضغط وشوفه بلا نت" : (p != nil ? "اضغط للإلغاء — يكمّل حتى لو طلعت من التطبيق" : "احفظه وشوفه بلا نت")).font(.cairo(11.5)).foregroundStyle(DW.tx3).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if let p { Text("\(Int(p * 100))٪").font(.system(size: 15, weight: .heavy, design: .rounded)).foregroundStyle(DW.am) }
+                }
+                .padding(.horizontal, 12).frame(height: 58).frame(maxWidth: .infinity)
+                .background(DW.s1, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(alignment: .bottomLeading) {
+                    if let p { GeometryReader { g in Rectangle().fill(DW.am).frame(width: g.size.width * max(0.02, p)) }.frame(height: 3).environment(\.layoutDirection, .leftToRight) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(tint.opacity(0.35)))
+                .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .alert("التنزيل", isPresented: Binding(get: { !err.isEmpty }, set: { if !$0 { err = "" } })) {
+            Button("تمام", role: .cancel) {}
+        } message: { Text(err) }
+    }
+}
+
+/// «تنزيل الموسم كامل» — يبدّي كلّ حلقات الموسم اللي ما منزَّلة
+struct SeasonDL: View {
+    let show: Item; let eps: [Ep]
+    @ObservedObject private var dl = DL.shared
+    @State private var busy = false
+    @State private var msg = ""
+    private var left: [Ep] {
+        eps.filter { let k = DL.key("series", $0.id, $0.ext); return !dl.has(k) && dl.progress[k] == nil }
+    }
+    var body: some View {
+        Group {
+            if !left.isEmpty {
+                Button { run(left) } label: {
+                    HStack(spacing: 8) {
+                        if busy { ProgressView().controlSize(.small).tint(DW.am) } else { Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 14, weight: .bold)) }
+                        Text("تنزيل الموسم كامل (\(left.count) حلقة)").font(.cairo(13.5, .bold))
+                    }
+                    .foregroundStyle(DW.am).frame(maxWidth: .infinity).frame(height: 44)
+                    .background(DW.am.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(DW.am.opacity(0.3)))
+                }.buttonStyle(.plain).disabled(busy)
+            }
+        }
+        .alert("التنزيل", isPresented: Binding(get: { !msg.isEmpty }, set: { if !$0 { msg = "" } })) {
+            Button("تمام", role: .cancel) {}
+        } message: { Text(msg) }
+    }
+    private func run(_ list: [Ep]) {
+        busy = true
+        Task { @MainActor in
+            var ok = 0
+            for e in list {
+                let m = Media(kind: "series", id: e.id, ext: e.ext, title: show.title, card: show, label: "م\(e.season) ح\(e.num)", season: e.season, episode: e.num)
+                if await dl.start(m) == nil { ok += 1 } else if ok == 0 { break }     // أوّل حلقة مو مجهّزة ⇒ الموسم كلّه مو مجهّز
+            }
+            busy = false
+            msg = ok > 0 ? "بدأ تنزيل \(ok) حلقة — تلگاها بـ«تنزيلاتي»."
+                         : "هذا المسلسل ما عندنا نسخة منه جاهزة للتنزيل بعد.\nالتنزيل يشتغل للأعمال المحفوظة على سيرفرنا — والباقي تشوفه أونلاين."
         }
     }
 }
@@ -570,5 +635,85 @@ struct DownloadsView: View {
         }
         .background(DWBackground().ignoresSafeArea())
         .navigationTitle("تنزيلاتي").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MARK: - بحث أذكى + تسخين التشغيل
+// ═══════════════════════════════════════════════════════════════════════════
+struct Hit: Identifiable, Hashable { var item: Item; var grp: String; var id: String { item.kind + ":" + item.id } }
+
+extension Api {
+    /// أصناف المكتبة (نفس تقسيم بحث الموقع)
+    static let groups: [(id: String, name: String, icon: String)] = [
+        ("arabic", "عربي", "moon.stars.fill"), ("foreign", "أجنبي", "globe.europe.africa.fill"), ("turkish", "تركي", "cup.and.saucer.fill"),
+        ("netflix", "نتفلكس", "play.rectangle.fill"), ("anime", "أنمي", "sparkles"), ("kids", "أطفال", "teddybear.fill"),
+        ("asian", "آسيوي", "leaf.fill"), ("indian", "هندي", "music.note"), ("docs", "وثائقي", "binoculars.fill"), ("other", "منوّع", "square.grid.2x2.fill")]
+    static func groupName(_ id: String) -> String { groups.first { $0.id == id }?.name ?? id }
+
+    static func searchX(_ q: String) async throws -> [Hit] {
+        let d = try await obj("/api/search?q=" + enc(q))
+        var seen = Set<String>(), out = [Hit]()
+        for o in (d["items"] as? [J]) ?? [] {
+            let it = item(o); if it.poster.isEmpty || it.id.isEmpty { continue }
+            let k = it.kind + ":" + (str(o, "_sk").isEmpty ? it.title : str(o, "_sk"))
+            if seen.insert(k).inserted { out.append(Hit(item: it, grp: str(o, "_g"))) }
+            if out.count >= 150 { break }
+        }
+        return out
+    }
+    /// تصفّح صنف كامل (صفحة 80 عمل)
+    static func browse(_ grp: String, kind: String, off: Int) async throws -> (items: [Item], raw: Int, total: Int) {
+        let d = try await obj("/api/search?grp=" + enc(grp) + "&kind=" + kind + "&off=\(off)")
+        let arr = (d["items"] as? [J]) ?? []
+        return (items(arr), arr.count, (d["total"] as? NSNumber)?.intValue ?? 0)
+    }
+    static func groupStats() async -> [String: Int] {
+        guard let d = try? await obj("/api/search?gstat=1"), let g = d["groups"] as? [String: J] else { return [:] }
+        var out = [String: Int]()
+        for (k, v) in g { out[k] = ((v["movie"] as? NSNumber)?.intValue ?? 0) + ((v["series"] as? NSNumber)?.intValue ?? 0) }
+        return out
+    }
+    /// «قصدك…؟» — أسماء قريبة لمّا ما نلكي شي
+    static func suggest(_ q: String) async -> [String] {
+        guard let d = try? await obj("/api/suggest?q=" + enc(q)) else { return [] }
+        var seen = Set<String>(), out = [String]()
+        for o in (d["items"] as? [J]) ?? [] {
+            for k in ["name", "orig"] { let n = str(o, k); if !n.isEmpty, seen.insert(n).inserted { out.append(n) } }
+        }
+        return Array(out.prefix(6))
+    }
+    /// نطلب من السيرفر يجهّز العمل قبل ما تضغط تشغيل (mp4 يشتغل مباشرة فما يحتاج)
+    static func prewarm(_ list: [Media], series: String = "") {
+        var next = [J]()
+        for m in list where m.local == nil && !["mp4", "m4v"].contains(m.ext.lowercased()) {
+            var o: J = ["id": m.id, "ext": m.ext.lowercased(), "kind": m.kind, "name": m.title]
+            if !series.isEmpty { o["series"] = series }
+            next.append(o)
+        }
+        guard !next.isEmpty, let body = try? JSONSerialization.data(withJSONObject: ["next": next]), let u = URL(string: Cfg.base + "/api/prewarm") else { return }
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = body
+        Task { _ = try? await session.data(for: r) }
+    }
+}
+
+/// طريق التشغيل اللي نجح لعمل معيّن — المرّة الجاية يشتغل فورًا بلا فحوص
+enum Route {
+    private static let k = "dw_routes"
+    static func get(_ key: String) -> String? {
+        guard let v = UserDefaults.standard.dictionary(forKey: k)?[key] as? String else { return nil }
+        let p = v.split(separator: "|")
+        guard p.count == 2, let t = Double(p[1]), Date().timeIntervalSince1970 - t < 86_400 else { return nil }
+        return String(p[0])
+    }
+    static func set(_ key: String, _ r: String) {
+        var d = UserDefaults.standard.dictionary(forKey: k) ?? [:]
+        if d.count > 300 { d = [:] }
+        d[key] = r + "|" + String(Int(Date().timeIntervalSince1970))
+        UserDefaults.standard.set(d, forKey: k)
+    }
+    static func clear(_ key: String) {
+        var d = UserDefaults.standard.dictionary(forKey: k) ?? [:]
+        d.removeValue(forKey: key); UserDefaults.standard.set(d, forKey: k)
     }
 }

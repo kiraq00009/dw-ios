@@ -66,6 +66,8 @@ final class PlayerVC: AVPlayerViewController {
     private var subLoading = false
     private var subOff = 0.0
     private var gen = 0, attempts = 0, lastSave = 0.0
+    /// المصدر الحاليّ جاي من طريق محفوظ (بلا فحص) — إذا فشل نرجع للفحوص
+    private var routed = false
 
     convenience init(queue: [Media], index: Int) { self.init(); self.queue = queue; self.index = index }
     convenience init(live: Channel) { self.init(); self.liveCh = live }
@@ -155,28 +157,28 @@ final class PlayerVC: AVPlayerViewController {
         // الترجمة تتحمّل بالتوازي — كانت تأخّر بداية الفيلم لحدّ ما تنزل
         Task { @MainActor in await loadSubs(m, my) }
         Task { @MainActor in
+            let key = "\(m.kind)_\(m.id)_\(m.ext.lowercased())"
+            let q2 = "kind=\(m.kind)&id=\(Api.enc(m.id))&ext=mp4"
+            routed = false
+            // الحلقة الجاية نجهّزها من هسه حتى تفتح فورًا
+            if m.kind == "series", index + 1 < queue.count { Api.prewarm([queue[index + 1]], series: m.card.id) }
             if m.ext.lowercased() == "mp4" { setSource(URL(string: Cfg.base + "/vod?" + q), my: my, start: m.startAt); return }
+            // طريق هذا العمل نعرفه من مرّة سابقة ⇒ يشتغل فورًا بلا فحوص
+            if Route.get(key) == "m" { routed = true; setSource(URL(string: Cfg.base + "/vod?" + q2), my: my, start: m.startAt); return }
             // نسخة mp4 كاملة جاهزة بقرصنا؟ (فحص لحظيّ ما يطلق تحويل)
-            var req = URLRequest(url: URL(string: Cfg.base + "/vodx?" + q + "&probe=1")!); req.setValue("bytes=0-0", forHTTPHeaderField: "Range"); req.timeoutInterval = 8
-            let ok = ((try? await Api.session.data(for: req))?.1 as? HTTPURLResponse).map { $0.statusCode == 206 || $0.statusCode == 200 } ?? false
+            let c1 = await Self.code(Cfg.base + "/vodx?" + q + "&probe=1", range: "bytes=0-0", timeout: 8)
             guard my == gen else { return }
+            if c1 == 206 || c1 == 200 { setSource(URL(string: Cfg.base + "/vodx?" + q), my: my, start: m.startAt); return }
             // المزوّد يكتب «mkv» لأعمال كثيرة وهو يخدمها mp4 بس ⇒ المصدر يردّ 422 «dead source».
             // فحص لحظيّ: إذا الامتداد المكتوب ميّت نشغّل نسخة mp4 مباشرة (AVPlayer يشغّلها بلا تحويل).
-            if !ok {
-                var rq = URLRequest(url: URL(string: Cfg.base + "/raw?" + q)!); rq.setValue("bytes=0-1", forHTTPHeaderField: "Range"); rq.timeoutInterval = 12
-                let code = ((try? await Api.session.data(for: rq))?.1 as? HTTPURLResponse)?.statusCode ?? 0
-                guard my == gen else { return }
-                if code == 422 {
-                    let q2 = "kind=\(m.kind)&id=\(Api.enc(m.id))&ext=mp4"
-                    setSource(URL(string: Cfg.base + "/vod?" + q2), my: my, start: m.startAt); return
-                }
-                if code == 503 { msgLabel.text = "الخطّ مشغول هسه (مشاهدين هواية) — جرّب بعد دقيقة"; return }
-            }
-            let key = "\(m.kind)_\(m.id)_\(m.ext.lowercased())"
+            let code = await Self.code(Cfg.base + "/raw?" + q, range: "bytes=0-1", timeout: 12)
+            guard my == gen else { return }
+            if code == 422 { Route.set(key, "m"); setSource(URL(string: Cfg.base + "/vod?" + q2), my: my, start: m.startAt); return }
+            if code == 503 { msgLabel.text = "الخطّ مشغول هسه (مشاهدين هواية) — جرّب بعد دقيقة"; return }
             // HEVC: السيرفر ما يحوّله للآيفون/المتصفّح (415 codec_unsupported) — كان المشغّل يعيد المحاولة ٣٠ مرّة بلا فائدة.
             // ندوّر نسخة ثانية من نفس العمل تشتغل (بالعادة نسخة عربيّة mp4) ونشغّل نفس الحلقة منها.
-            if !ok, let hu = URL(string: Cfg.base + "/hlsvod/" + key + "/master.m3u8"),
-               let r = try? await Api.session.data(from: hu), (r.1 as? HTTPURLResponse)?.statusCode == 415 {
+            let hls = Cfg.base + "/hlsvod/" + key + "/master.m3u8"
+            if await Self.code(hls, range: nil, timeout: 20) == 415 {
                 guard my == gen else { return }
                 msgLabel.text = "هذي النسخة ما تشتغل على الآيفون — ندوّر نسخة ثانية…"
                 if let alt = await alternative(for: m), my == gen {
@@ -186,9 +188,15 @@ final class PlayerVC: AVPlayerViewController {
                 msgLabel.text = "هذي النسخة ترميزها HEVC وما تشتغل على الآيفون 😕\nابحث عن نفس العمل، بالعادة أكو نسخة عربيّة تشتغل"
                 return
             }
-            setSource(URL(string: ok ? Cfg.base + "/vodx?" + q : Cfg.base + "/hlsvod/" + key + "/master.m3u8"), my: my, start: m.startAt,
-                      msg: ok ? "جارِ التشغيل…" : "نجهّز العمل للآيفون — ثواني…")
+            setSource(URL(string: hls), my: my, start: m.startAt, msg: "نجهّز العمل للآيفون — ثواني…")
         }
+    }
+
+    private static func code(_ url: String, range: String?, timeout: TimeInterval) async -> Int {
+        guard let u = URL(string: url) else { return 0 }
+        var r = URLRequest(url: u); r.timeoutInterval = timeout
+        if let range { r.setValue(range, forHTTPHeaderField: "Range") }
+        return ((try? await Api.session.data(for: r))?.1 as? HTTPURLResponse)?.statusCode ?? 0
     }
 
     private func setSource(_ url: URL?, my: Int, start: Double = 0, msg: String = "جارِ التشغيل…") {
@@ -204,7 +212,8 @@ final class PlayerVC: AVPlayerViewController {
         statusObs = item.observe(\.status) { [weak self] it, _ in
             DispatchQueue.main.async {
                 guard let self, my == self.gen else { return }
-                if it.status == .readyToPlay { self.msgLabel.text = nil; if start > 5 { self.player?.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }; self.player?.play() }
+                if it.status == .readyToPlay { self.msgLabel.text = nil; if start > 5 { self.player?.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
+                    if self.liveCh == nil { self.player?.playImmediately(atRate: 1) } else { self.player?.play() } }
                 else if it.status == .failed { self.retry(url, my: my, start: start) }
             }
         }
@@ -217,6 +226,7 @@ final class PlayerVC: AVPlayerViewController {
     /// تحويل السيرفر يحتاج ثواني بأوّل مرّة ⇒ نعيد المحاولة بهدوء بدل ما نفشل
     private func retry(_ url: URL, my: Int, start: Double) {
         attempts += 1
+        if routed, let m = cur { routed = false; Route.clear("\(m.kind)_\(m.id)_\(m.ext.lowercased())"); self.start(); return }
         if url.isFileURL { msgLabel.text = "الملفّ المنزَّل ما يشتغل 😕\nامسحه من «تنزيلاتي» ونزّله من جديد"; return }
         if attempts > 30 { msgLabel.text = "تعذّر التشغيل 😕\nارجع وجرّب بعد شوي"; return }
         // /vod و/vodx يفشلون بس إذا الخطّ مشغول (٥٠٣ بعد ٢٥ث انتظار) — نكول هذا بصراحة؛ /hlsvod = تحويل أوّل مرّة

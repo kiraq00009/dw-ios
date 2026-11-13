@@ -30,6 +30,7 @@ struct RootView: View {
     @State private var tab = 0
     @State private var splash = true
     @Environment(\.scenePhase) private var phase
+    @ObservedObject private var chrome = Chrome.shared
     /// مسار كلّ تبويب — نضغط تبويبنا الحاليّ مرّة ثانية ⇒ يرجع لأوّل صفحته (مثل تطبيقات آبل)
     @State private var paths = Array(repeating: NavigationPath(), count: 5)
     var body: some View {
@@ -43,9 +44,11 @@ struct RootView: View {
                 NavigationStack(path: $paths[4]) { SearchView() }.dwTab().tag(4)
             }
             .overlay(alignment: .bottom) {
-                FloatingTabBar(tab: $tab) { i in
-                    // نفس التبويب ⇒ رجوع لأوّل الصفحة؛ تبويب ثاني ⇒ انتقال عادي
-                    if i == tab { withAnimation { paths[i] = NavigationPath() } }
+                if !chrome.hideTabs {
+                    FloatingTabBar(tab: $tab) { i in
+                        // نفس التبويب ⇒ رجوع لأوّل الصفحة؛ تبويب ثاني ⇒ انتقال عادي
+                        if i == tab { withAnimation { paths[i] = NavigationPath() } }
+                    }.transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .scaleEffect(splash ? 0.96 : 1)
@@ -108,12 +111,16 @@ struct FloatingTabBar: View {
 }
 
 /// وجهات التنقّل
-enum Dest: Hashable { case item(Item), grid(id: String, kind: String, label: String), mine, profile, chat, bot, resume, settings, account, downloads }
+enum Dest: Hashable { case item(Item), grid(id: String, kind: String, label: String), mine, profile, chat, bot, resume, settings, account, downloads, browse(grp: String, label: String) }
 
 extension View {
     /// نخفي شريط التبويب الأصليّ (عندنا شريط عائم) ونترك له مكان تحت المحتوى
     func dwTab() -> some View {
-        toolbar(.hidden, for: .tabBar).safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 74) }
+        modifier(TabInset())
+    }
+    /// شاشات المحادثة: شريط التبويب ينخفي حتى ما يصير شريطين فوق بعض
+    func hidesTabs() -> some View {
+        onAppear { Chrome.shared.push() }.onDisappear { Chrome.shared.pop() }
     }
     func dwDestinations() -> some View {
         navigationDestination(for: Dest.self) { d in
@@ -128,7 +135,24 @@ extension View {
             case .settings: SettingsView()
             case .account: AccountView()
             case .downloads: DownloadsView()
+            case .browse(let g, let l): BrowseView(grp: g, label: l)
             }
         }
+    }
+}
+
+/// حالة الواجهة العامّة (إخفاء شريط التبويب)
+final class Chrome: ObservableObject {
+    static let shared = Chrome()
+    @Published var hideTabs = false
+    private var n = 0
+    func push() { n += 1; withAnimation(.easeOut(duration: 0.2)) { hideTabs = n > 0 } }
+    func pop() { n = max(0, n - 1); withAnimation(.easeOut(duration: 0.2)) { hideTabs = n > 0 } }
+}
+private struct TabInset: ViewModifier {
+    @ObservedObject private var c = Chrome.shared
+    func body(content: Content) -> some View {
+        content.toolbar(.hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: c.hideTabs ? 0 : 74) }
     }
 }

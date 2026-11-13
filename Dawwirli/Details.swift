@@ -69,8 +69,16 @@ struct DetailsView: View {
             async let bd = Api.backdrop(item)
             async let ap = Api.arPlot(item)
             if item.isSeries {
-                do { let s = try await Api.series(item.id); series = s; cast = s.cast; if plot.isEmpty { plot = s.plot } } catch { seriesFailed = true }
+                do {
+                    let s = try await Api.series(item.id); series = s; cast = s.cast; if plot.isEmpty { plot = s.plot }
+                    // نجهّز الحلقة اللي راح تنضغط من هسه — حتى تفتح أسرع
+                    if !s.eps.isEmpty {
+                        let e = s.eps[lastEp(s)?.0 ?? 0]
+                        Api.prewarm([Media(kind: "series", id: e.id, ext: e.ext, title: item.title, card: item)], series: item.id)
+                    }
+                } catch { seriesFailed = true }
             } else {
+                Api.prewarm([Media(kind: "movie", id: item.id, ext: item.ext, title: item.title, card: item)])
                 let inf = await Api.movieInfo(item.id); cast = inf.cast; mins = inf.mins; if plot.isEmpty { plot = inf.desc }
                 similar = await Api.similar(item.id)
             }
@@ -122,6 +130,7 @@ struct DetailsView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) { ForEach(s.seasons, id: \.self) { n in ChipView(title: "الموسم \(n)", on: n == cur) { season = n } } }.padding(.horizontal, 16)
         }.padding(.top, 20).padding(.bottom, 8)
+        SeasonDL(show: item, eps: s.eps.filter { $0.season == cur }).padding(.horizontal, 16).padding(.bottom, 6)
         LazyVStack(spacing: 0) {
             ForEach(Array(s.eps.enumerated()).filter { $0.element.season == cur }, id: \.element.id) { i, e in
                 Button { Player.episodes(item, s.eps, i) } label: {
@@ -143,7 +152,7 @@ struct DetailsView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.leading, 16).padding(.trailing, 52).padding(.vertical, 7).contentShape(Rectangle())
+                    .padding(.leading, 16).padding(.trailing, 96).padding(.vertical, 7).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 .overlay(alignment: .trailing) {
                     DLButton(media: Media(kind: "series", id: e.id, ext: e.ext, title: item.title, card: item, label: "م\(e.season) ح\(e.num)", season: e.season, episode: e.num), compact: true)

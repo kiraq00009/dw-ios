@@ -210,6 +210,7 @@ struct ChatView: View {
         }
         .background(DWBackground().ignoresSafeArea())
         .navigationTitle("الدعم المباشر").navigationBarTitleDisplayMode(.inline)
+        .hidesTabs()
         .task {
             while !Task.isCancelled {           // نحدّث كلّ ٥ث طول ما الصفحة مفتوحة
                 await load()
@@ -252,88 +253,165 @@ struct ChatView: View {
     }
 }
 
-// MARK: - مساعد دورلي (نسخة أصليّة خفيفة: مزاج ⇒ اختيارات من مكتبتنا، أو اكتب شي ⇒ بحث ذكيّ)
+// MARK: - مساعد دورلي (مزاج ⇒ اختيارات من مكتبتنا، أو اكتب شي ⇒ بحث ذكيّ)
 struct BotView: View {
-    struct Line: Identifiable { let id = UUID(); var mine: Bool; var text: String; var items: [Item] = []; var moods = false; var support = false }
-    @State private var lines: [Line] = [Line(mine: false, text: "هلا! أني مساعد دورلي 🤖\nكلّي شنو مزاجك اليوم، أو اكتب اسم فلم أو ممثّل أو حتى قصّة تتذكّرها.", moods: true)]
+    struct Mood: Hashable { let emoji: String; let name: String; let g: String }
+    struct Line: Identifiable { let id = UUID(); var mine: Bool; var text: String; var items: [Item] = []; var support = false; var mood: Mood? = nil }
+    @State private var lines: [Line] = []
     @State private var text = ""
     @State private var busy = false
     @State private var series = false
-    private let moods: [(String, String)] = [("أكشن 💥", "28"), ("كوميدي 😂", "35"), ("رعب 👻", "27"), ("رومانسي ❤️", "10749"), ("دراما 🎭", "18"),
-                                            ("خيال علمي 🚀", "878"), ("جريمة 🕵️", "80"), ("عائلي 👨‍👩‍👧", "10751"), ("أنيمي 🍥", "16"), ("وثائقي 🌍", "99")]
+    @FocusState private var focus: Bool
+    private let moods: [Mood] = [
+        Mood(emoji: "💥", name: "أكشن", g: "28"), Mood(emoji: "😂", name: "كوميدي", g: "35"),
+        Mood(emoji: "👻", name: "رعب", g: "27"), Mood(emoji: "❤️", name: "رومانسي", g: "10749"),
+        Mood(emoji: "🎭", name: "دراما", g: "18"), Mood(emoji: "🚀", name: "خيال علمي", g: "878"),
+        Mood(emoji: "🕵️", name: "جريمة", g: "80"), Mood(emoji: "👨‍👩‍👧", name: "عائلي", g: "10751"),
+        Mood(emoji: "🍥", name: "أنيمي", g: "16"), Mood(emoji: "🌍", name: "وثائقي", g: "99")]
+    private let grid = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollViewReader { sp in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach(lines) { l in line(l).id(l.id) }
-                        if busy { HStack(spacing: 6) { ProgressView().tint(DW.am); Text("دا أدوّر لك…").font(.cairo(12.5)).foregroundStyle(DW.tx3) }.padding(.horizontal, 4) }
-                        Color.clear.frame(height: 4).id("end")
-                    }.padding(14)
+        ScrollViewReader { sp in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    moodPanel
+                    ForEach(lines) { l in line(l).id(l.id) }
+                    if busy {
+                        HStack(spacing: 8) { avatar(28); ProgressView().tint(DW.am); Text("دا أدوّر لك…").font(.cairo(12.5)).foregroundStyle(DW.tx3) }
+                    }
+                    Color.clear.frame(height: 6).id("end")
                 }
-                .onChange(of: lines.count) { _ in withAnimation { sp.scrollTo("end", anchor: .bottom) } }
+                .padding(.horizontal, 16).padding(.top, 8)
             }
-            HStack(spacing: 8) {
-                TextField("", text: $text, prompt: Text("اسم فلم، ممثّل، أو «فلم عن…»").foregroundColor(DW.tx3))
-                    .font(.cairo(14.5)).foregroundStyle(Color.white).submitLabel(.send).onSubmit(ask)
-                    .padding(.horizontal, 14).padding(.vertical, 11).background(DW.s2, in: RoundedRectangle(cornerRadius: 20))
-                Button(action: ask) {
-                    Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(DW.onAm)
-                        .frame(width: 44, height: 44).background(DW.am, in: Circle())
-                }.buttonStyle(.plain).disabled(busy)
-            }.padding(12).background(DW.s1)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: lines.count) { _ in withAnimation { sp.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: busy) { b in if b { withAnimation { sp.scrollTo("end", anchor: .bottom) } } }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { inputBar }
         .background(DWBackground().ignoresSafeArea())
         .navigationTitle("مساعد دورلي").navigationBarTitleDisplayMode(.inline)
+        .hidesTabs()
+    }
+
+    private func avatar(_ s: CGFloat) -> some View {
+        Image(systemName: "sparkles").font(.system(size: s * 0.42, weight: .bold)).foregroundStyle(Color.white)
+            .frame(width: s, height: s)
+            .background(LinearGradient(colors: [Color(red: 0.62, green: 0.48, blue: 1), Color(red: 0.32, green: 0.25, blue: 0.9)], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            avatar(48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("هلا! أني مساعد دورلي").font(.cairo(17, .heavy)).foregroundStyle(Color.white)
+                Text("اختار مزاجك وأختارلك، أو اكتب اسم فلم أو ممثّل أو قصّة تتذكّرها.").font(.cairo(12.5)).foregroundStyle(DW.tx2).lineSpacing(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(LinearGradient(colors: [Color(red: 0.36, green: 0.28, blue: 0.9).opacity(0.32), DW.s1], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color(white: 1, opacity: 0.08)))
+    }
+
+    private func seg(_ t: String, _ on: Bool, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) {
+            Text(t).font(.cairo(12.5, .bold)).foregroundStyle(on ? DW.onAm : DW.tx2)
+                .padding(.horizontal, 16).padding(.vertical, 6).background(on ? DW.am : Color.clear, in: Capsule())
+        }.buttonStyle(.plain)
+    }
+
+    private var moodPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("شنو مزاجك اليوم؟").font(.cairo(15.5, .heavy)).foregroundStyle(Color.white)
+                Spacer()
+                HStack(spacing: 0) { seg("فلم", !series) { series = false }; seg("مسلسل", series) { series = true } }
+                    .padding(3).background(DW.s2, in: Capsule())
+            }
+            LazyVGrid(columns: grid, spacing: 10) {
+                ForEach(moods, id: \.self) { m in
+                    Button { pick(m) } label: {
+                        HStack(spacing: 10) {
+                            Text(m.emoji).font(.system(size: 20)).frame(width: 38, height: 38)
+                                .background(Color(white: 1, opacity: 0.07), in: RoundedRectangle(cornerRadius: 11))
+                            Text(m.name).font(.cairo(14, .bold)).foregroundStyle(Color.white).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(8).background(DW.s1, in: RoundedRectangle(cornerRadius: 15))
+                        .overlay(RoundedRectangle(cornerRadius: 15).stroke(Color(white: 1, opacity: 0.08)))
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(busy)
+                }
+            }
+        }
+    }
+
+    private var inputBar: some View {
+        HStack(spacing: 8) {
+            TextField("", text: $text, prompt: Text("اسم فلم، ممثّل، أو «فلم عن…»").foregroundColor(DW.tx3))
+                .font(.cairo(14.5)).foregroundStyle(Color.white).submitLabel(.send).onSubmit(ask).focused($focus)
+                .padding(.horizontal, 16).frame(height: 44).background(DW.s2, in: Capsule())
+                .overlay(Capsule().stroke(Color(white: 1, opacity: 0.08)))
+            Button(action: ask) {
+                Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(DW.onAm)
+                    .frame(width: 44, height: 44).background(text.trimmingCharacters(in: .whitespaces).isEmpty ? DW.am.opacity(0.4) : DW.am, in: Circle())
+            }.buttonStyle(.plain).disabled(busy)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(.ultraThinMaterial)
     }
 
     @ViewBuilder private func line(_ l: Line) -> some View {
-        VStack(alignment: l.mine ? .trailing : .leading, spacing: 8) {
-            HStack { if l.mine { Spacer(minLength: 50) }
-                Text(l.text).font(.cairo(14.5)).foregroundStyle(l.mine ? DW.onAm : Color.white)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(l.mine ? AnyShapeStyle(DW.am) : AnyShapeStyle(DW.s2), in: RoundedRectangle(cornerRadius: 18))
-                if !l.mine { Spacer(minLength: 50) } }
-            if l.moods {
-                HStack(spacing: 8) {
-                    ChipView(title: "فلم", on: !series) { series = false }
-                    ChipView(title: "مسلسل", on: series) { series = true }
+        if l.mine {
+            HStack {
+                Spacer(minLength: 60)
+                Text(l.text).font(.cairo(14.5, .semibold)).foregroundStyle(DW.onAm)
+                    .padding(.horizontal, 14).padding(.vertical, 9).background(DW.am, in: RoundedRectangle(cornerRadius: 18))
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
+                    avatar(28)
+                    Text(l.text).font(.cairo(14.5)).foregroundStyle(Color.white)
+                        .padding(.horizontal, 14).padding(.vertical, 9).background(DW.s2, in: RoundedRectangle(cornerRadius: 18))
+                    Spacer(minLength: 30)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
-                    ForEach(moods, id: \.1) { m in
-                        Button { pick(m) } label: {
-                            Text(m.0).font(.cairo(13.5, .bold)).foregroundStyle(Color.white).frame(maxWidth: .infinity).padding(.vertical, 10)
-                                .background(DW.s1, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(DW.am.opacity(0.35)))
-                        }.buttonStyle(.plain)
+                if !l.items.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(l.items) { it in NavigationLink(value: Dest.item(it)) { PosterCard(item: it, width: 116) }.buttonStyle(.plain) }
+                        }.padding(.horizontal, 16)
+                    }.padding(.horizontal, -16)
+                    if let m = l.mood {
+                        Button { pick(m, again: true) } label: {
+                            HStack(spacing: 6) { Image(systemName: "arrow.triangle.2.circlepath"); Text("غيرهم من «\(m.name)»").font(.cairo(13.5, .bold)) }
+                                .foregroundStyle(DW.am).frame(maxWidth: .infinity).frame(height: 42)
+                                .background(DW.am.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(DW.am.opacity(0.3)))
+                        }.buttonStyle(.plain).disabled(busy)
                     }
                 }
-            }
-            if !l.items.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) { ForEach(l.items) { it in NavigationLink(value: Dest.item(it)) { PosterCard(item: it, width: 112) }.buttonStyle(.plain) } }
+                if l.support {
+                    NavigationLink(value: Dest.chat) {
+                        HStack(spacing: 6) { Image(systemName: "message.fill"); Text("اطلبه من الدعم").font(.cairo(14, .bold)) }
+                            .foregroundStyle(DW.onAm).frame(maxWidth: .infinity).frame(height: 44).background(DW.am, in: RoundedRectangle(cornerRadius: 14))
+                    }.buttonStyle(.plain)
                 }
-                HStack(spacing: 8) {
-                    ChipView(title: "غيرهم 🔄", on: false) { lines.append(Line(mine: false, text: "اختار مزاج ثاني 👇", moods: true)) }
-                    NavigationLink(value: Dest.chat) { Text("كلّم الدعم").font(.cairo(13.5, .bold)).foregroundStyle(DW.tx2).padding(.horizontal, 16).padding(.vertical, 7).background(DW.s2, in: Capsule()) }.buttonStyle(.plain)
-                }
-            }
-            if l.support {
-                NavigationLink(value: Dest.chat) {
-                    HStack(spacing: 6) { Image(systemName: "message.fill"); Text("اطلبه من الدعم").font(.cairo(14, .bold)) }
-                        .foregroundStyle(DW.onAm).padding(.horizontal, 18).padding(.vertical, 9).background(DW.am, in: Capsule())
-                }.buttonStyle(.plain)
             }
         }
-        .frame(maxWidth: .infinity, alignment: l.mine ? .trailing : .leading)
     }
 
-    private func pick(_ m: (String, String)) {
-        lines.append(Line(mine: true, text: m.0)); busy = true
+    private func pick(_ m: Mood, again: Bool = false) {
+        guard !busy else { return }
+        focus = false
+        lines.append(Line(mine: true, text: again ? "غيرهم 🔄" : "\(m.emoji) \(m.name) — \(series ? "مسلسل" : "فلم")")); busy = true
+        let kind = series ? "series" : "movie"
         Task {
-            let d = try? await Api.fresh("/api/bot/pick?kind=\(series ? "series" : "movie")&g=\(m.1)")
+            let d = try? await Api.fresh("/api/bot/pick?kind=\(kind)&g=\(m.g)")
             let its = Api.items(d?["items"]); busy = false
-            lines.append(its.isEmpty ? Line(mine: false, text: "ما لكيت شي هسه بهذا المزاج 😕 جرّب غيره.", moods: true)
-                                     : Line(mine: false, text: ["اخترتلك هذني 👇", "هذني يناسبون مزاجك 🔥", "شوف هذني، أعتقد راح يعجبوك"].randomElement()!, items: its))
+            lines.append(its.isEmpty ? Line(mine: false, text: "ما لكيت شي هسه بهذا المزاج 😕 جرّب مزاج ثاني من فوق.")
+                                     : Line(mine: false, text: ["اخترتلك هذني 👇", "هذني يناسبون مزاجك 🔥", "شوف هذني، أعتقد راح يعجبوك"].randomElement()!, items: its, mood: m))
         }
     }
     private func ask() {

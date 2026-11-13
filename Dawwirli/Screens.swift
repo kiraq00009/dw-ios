@@ -220,57 +220,197 @@ struct GridView: View {
 // MARK: البحث
 struct SearchView: View {
     @State private var q = ""
-    @State private var res: [Item]? = nil
+    @State private var hits: [Hit]? = nil
     @State private var loading = false
     @State private var recent: [String] = []
+    @State private var kind = 0            // 0 الكلّ · 1 أفلام · 2 مسلسلات
+    @State private var grp = ""
+    @State private var stats: [String: Int] = [:]
+    @State private var sugg: [String] = []
+    @State private var memo: [String: [Hit]] = [:]
     let cols = [GridItem(.adaptive(minimum: 104), spacing: 10)]
+    private let tiles = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+    private var shown: [Hit] {
+        (hits ?? []).filter { (kind == 0 || (kind == 2) == $0.item.isSeries) && (grp.isEmpty || $0.grp == grp) }
+    }
+    private var presentGroups: [String] {
+        var seen = Set<String>(), out = [String]()
+        for h in hits ?? [] where !h.grp.isEmpty && seen.insert(h.grp).inserted { out.append(h.grp) }
+        return out
+    }
+
     var body: some View {
         ScrollView {
-            if loading && res == nil { ProgressView().tint(DW.am).padding(.top, 60) }
-            else if let r = res, r.isEmpty { Text("ما لكينا شي بهذا الاسم. جرّب كتابة ثانية.").font(.cairo(14)).foregroundStyle(DW.tx3).padding(.top, 40) }
-            else if res == nil {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("اكتب اسم فيلم، مسلسل، أو ممثّل — والنتائج تطلع مباشرة.").font(.cairo(14)).foregroundStyle(DW.tx3)
-                    if !recent.isEmpty {
-                        HStack {
-                            Text("آخر ما بحثت عنه").font(.cairo(15, .heavy)).foregroundStyle(Color.white)
-                            Spacer()
-                            Button("مسح") { Prefs.recent = []; recent = [] }.font(.cairo(12.5, .bold)).foregroundStyle(DW.tx3)
-                        }.padding(.top, 8)
-                        ForEach(recent, id: \.self) { r in
-                            Button { q = r } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(DW.tx3)
-                                    Text(r).font(.cairo(14.5, .semibold)).foregroundStyle(Color.white)
-                                    Spacer()
-                                    Image(systemName: "arrow.up.backward").font(.system(size: 12)).foregroundStyle(DW.tx3)
-                                }
-                                .padding(.horizontal, 14).padding(.vertical, 11).background(DW.s1, in: RoundedRectangle(cornerRadius: 12))
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
-            }
-            LazyVGrid(columns: cols, spacing: 14) {
-                ForEach(res ?? []) { it in
-                    NavigationLink(value: Dest.item(it)) { PosterCard(item: it, width: nil) }.buttonStyle(.plain)
-                        .simultaneousGesture(TapGesture().onEnded { Prefs.addRecent(q) })
-                }
-            }.padding(16)
+            if hits == nil { idle } else { results }
         }
+        .scrollDismissesKeyboard(.immediately)
+        .overlay(alignment: .top) { if loading { ProgressView().tint(DW.am).padding(8).background(.ultraThinMaterial, in: Circle()).padding(.top, 6) } }
         .onAppear { recent = Prefs.recent }
         .onSubmit(of: .search) { Prefs.addRecent(q); recent = Prefs.recent }
         .background(DWBackground().ignoresSafeArea())
         .navigationTitle("البحث")
         .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "اسم فيلم، مسلسل، أو ممثّل…")
+        .task { if stats.isEmpty { stats = await Api.groupStats() } }
         .task(id: q) {
             let t = q.trimmingCharacters(in: .whitespaces)
-            guard t.count >= 2 else { res = nil; return }
-            try? await Task.sleep(nanoseconds: 420_000_000)
+            guard t.count >= 2 else { hits = nil; sugg = []; loading = false; return }
+            if let m = memo[t] { hits = m; fixFilters(); return }        // بحثته قبل شوي ⇒ فورًا
+            try? await Task.sleep(nanoseconds: 260_000_000)
             if Task.isCancelled { return }
-            loading = true; res = (try? await Api.search(t)) ?? []; loading = false
+            loading = true
+            let r = try? await Api.searchX(t)
+            if Task.isCancelled { return }
+            loading = false
+            hits = r ?? []
+            if let r { memo[t] = r }
+            fixFilters()
+            if (r ?? []).isEmpty { sugg = await Api.suggest(t) } else { sugg = [] }
         }
         .dwDestinations()
+    }
+
+    /// الفلتر المختار ما إله نتائج بالبحث الجديد ⇒ نرجّعه «الكلّ»
+    private func fixFilters() {
+        if !grp.isEmpty && !presentGroups.contains(grp) { grp = "" }
+        if shown.isEmpty { kind = 0 }
+    }
+
+    @ViewBuilder private var idle: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !recent.isEmpty {
+                HStack {
+                    Text("آخر ما بحثت عنه").font(.cairo(15, .heavy)).foregroundStyle(Color.white)
+                    Spacer()
+                    Button("مسح") { Prefs.recent = []; recent = [] }.font(.cairo(12.5, .bold)).foregroundStyle(DW.tx3)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(recent, id: \.self) { r in
+                            Button { q = r } label: {
+                                HStack(spacing: 6) { Image(systemName: "clock.arrow.circlepath").font(.system(size: 12)); Text(r).font(.cairo(13.5, .semibold)).lineLimit(1) }
+                                    .foregroundStyle(Color.white).padding(.horizontal, 14).frame(height: 36).background(DW.s2, in: Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal, 20)
+                }.padding(.horizontal, -20)
+            }
+            Text("تصفّح المكتبة").font(.cairo(15, .heavy)).foregroundStyle(Color.white).padding(.top, recent.isEmpty ? 0 : 10)
+            LazyVGrid(columns: tiles, spacing: 10) {
+                ForEach(Api.groups, id: \.id) { g in
+                    NavigationLink(value: Dest.browse(grp: g.id, label: g.name)) {
+                        HStack(spacing: 10) {
+                            Image(systemName: g.icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(DW.am)
+                                .frame(width: 38, height: 38).background(DW.am.opacity(0.13), in: RoundedRectangle(cornerRadius: 11))
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(g.name).font(.cairo(14.5, .bold)).foregroundStyle(Color.white)
+                                if let n = stats[g.id], n > 0 { Text("\(n) عمل").font(.cairo(11)).foregroundStyle(DW.tx3) }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(9).background(DW.s1, in: RoundedRectangle(cornerRadius: 15))
+                        .overlay(RoundedRectangle(cornerRadius: 15).stroke(Color(white: 1, opacity: 0.08)))
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+    }
+
+    @ViewBuilder private var results: some View {
+        let all = hits ?? []
+        if !all.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ChipView(title: "الكلّ \(all.count)", on: kind == 0 && grp.isEmpty) { kind = 0; grp = "" }
+                    ChipView(title: "أفلام", on: kind == 1) { kind = kind == 1 ? 0 : 1 }
+                    ChipView(title: "مسلسلات", on: kind == 2) { kind = kind == 2 ? 0 : 2 }
+                    if presentGroups.count > 1 {
+                        Rectangle().fill(Color(white: 1, opacity: 0.12)).frame(width: 1, height: 20)
+                        ForEach(presentGroups, id: \.self) { g in ChipView(title: Api.groupName(g), on: grp == g) { grp = grp == g ? "" : g } }
+                    }
+                }.padding(.horizontal, 16)
+            }.padding(.top, 6)
+        }
+        if shown.isEmpty && !loading {
+            VStack(spacing: 12) {
+                Image(systemName: "magnifyingglass").font(.system(size: 36)).foregroundStyle(DW.tx3)
+                Text(all.isEmpty ? "ما لكينا شي بهذا الاسم" : "ما أكو نتائج بهذا الفلتر").font(.cairo(16, .heavy)).foregroundStyle(Color.white)
+                if !sugg.isEmpty {
+                    Text("يمكن قصدك:").font(.cairo(13)).foregroundStyle(DW.tx3)
+                    ForEach(sugg, id: \.self) { s in
+                        Button { q = s } label: {
+                            Text(s).font(.cairo(14, .bold)).foregroundStyle(DW.am).frame(maxWidth: .infinity).frame(height: 42)
+                                .background(DW.am.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                if all.isEmpty {
+                    NavigationLink(value: Dest.chat) {
+                        HStack(spacing: 6) { Image(systemName: "message.fill"); Text("اطلبه من الدعم").font(.cairo(14, .bold)) }
+                            .foregroundStyle(DW.onAm).frame(maxWidth: .infinity).frame(height: 46).background(DW.am, in: RoundedRectangle(cornerRadius: 14))
+                    }.buttonStyle(.plain).padding(.top, 4)
+                }
+            }.padding(.horizontal, 28).padding(.top, 36)
+        }
+        LazyVGrid(columns: cols, spacing: 14) {
+            ForEach(shown) { h in
+                NavigationLink(value: Dest.item(h.item)) { PosterCard(item: h.item, width: nil) }.buttonStyle(.plain)
+                    .simultaneousGesture(TapGesture().onEnded { Prefs.addRecent(q) })
+            }
+        }.padding(16)
+    }
+}
+
+// MARK: تصفّح صنف كامل
+struct BrowseView: View {
+    let grp: String; let label: String
+    @State private var kind = "movie"
+    @State private var items: [Item] = []
+    @State private var off = 0
+    @State private var total = 0
+    @State private var loading = false
+    @State private var done = false
+    @State private var gen = 0
+    let cols = [GridItem(.adaptive(minimum: 104), spacing: 10)]
+    var body: some View {
+        ScrollView {
+            HStack(spacing: 8) {
+                ChipView(title: "أفلام", on: kind == "movie") { kind = "movie" }
+                ChipView(title: "مسلسلات", on: kind == "series") { kind = "series" }
+                Spacer()
+                if total > 0 { Text("\(total) عمل").font(.cairo(12.5, .bold)).foregroundStyle(DW.tx3) }
+            }.padding(.horizontal, 16).padding(.top, 6)
+            LazyVGrid(columns: cols, spacing: 14) {
+                ForEach(items) { it in
+                    NavigationLink(value: Dest.item(it)) { PosterCard(item: it, width: nil) }.buttonStyle(.plain)
+                        .onAppear { if it.id == items.last?.id { Task { await more() } } }
+                }
+            }.padding(16)
+            if loading { ProgressView().tint(DW.am).padding(20) }
+            if done && items.isEmpty { Text("ما أكو أعمال بهذا الصنف هسه.").font(.cairo(14)).foregroundStyle(DW.tx3).padding(.top, 40) }
+        }
+        .background(DWBackground().ignoresSafeArea())
+        .navigationTitle(label).navigationBarTitleDisplayMode(.inline)
+        .task(id: kind) {
+            gen += 1; items = []; off = 0; total = 0; done = false; loading = false
+            await more()
+        }
+    }
+    private func more() async {
+        guard !loading, !done else { return }
+        let my = gen
+        loading = true
+        let r = try? await Api.browse(grp, kind: kind, off: off)
+        guard my == gen else { return }
+        loading = false
+        guard let r else { done = true; return }
+        if r.raw == 0 { done = true; return }
+        off += r.raw; total = r.total
+        var seen = Set(items.map { $0.id })
+        items += r.items.filter { seen.insert($0.id).inserted }
+        if off >= r.total { done = true }
     }
 }
 
