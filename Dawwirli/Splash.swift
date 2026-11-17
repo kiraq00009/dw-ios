@@ -7,7 +7,10 @@ import SwiftUI
 struct SplashView: View {
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
-    @State private var bar = 0.0, foot = 0.0, cap = 0.0, gem = 0.0
+    @State private var bar = 0.0
+    @State private var foot = 0.0
+    @State private var cap = 0.0
+    @State private var gem = 0.0
     @State private var shine = false
     @State private var pulse = false
     @State private var glow = false
