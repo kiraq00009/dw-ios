@@ -17,7 +17,7 @@ struct HomeView: View {
                                 ForEach(cont, id: \.key) { r in
                                     Button { Player.resume(r) } label: { PosterCard(item: r.card, progress: r.t / r.d, sub: r.label.isEmpty ? "بقي \(max(1, Int((r.d - r.t) / 60))) دقيقة" : r.label) }.buttonStyle(.plain)
                                         .overlay(alignment: .topTrailing) {
-                                            Image(systemName: "xmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Color.white)
+                                            Image(systemName: "xmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(DW.tx)
                                                 .frame(width: 26, height: 26).background(Color.black.opacity(0.65), in: Circle()).overlay(Circle().stroke(Color(white: 1, opacity: 0.2)))
                                                 .padding(6).contentShape(Circle())
                                                 .highPriorityGesture(TapGesture().onEnded { withAnimation(.spring(response: 0.35)) { store.removeResume(r) } })
@@ -44,15 +44,15 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 HStack(spacing: 8) {
-                    Image("Logo").resizable().frame(width: 28, height: 28)
-                    Text("Dawwirli").font(.system(size: 20, weight: .heavy, design: .rounded)).foregroundStyle(.white)
-                }.environment(\.layoutDirection, .leftToRight)
+                    DWMark().frame(width: 30, height: 30)
+                    Text("دورلي").font(.cairo(21, .bold)).foregroundStyle(DW.tx)
+                }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 HStack(spacing: 8) {
-                    NavigationLink(value: Dest.downloads) { Image(systemName: "arrow.down.circle.fill").font(.system(size: 17)).foregroundStyle(Color.white).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
+                    NavigationLink(value: Dest.downloads) { Image(systemName: "arrow.down.circle.fill").font(.system(size: 17)).foregroundStyle(DW.tx).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
                     NavigationLink(value: Dest.bot) { Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(DW.am).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
-                    NavigationLink(value: Dest.profile) { Image(systemName: "person.crop.circle.fill").font(.system(size: 18)).foregroundStyle(Color.white).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
+                    NavigationLink(value: Dest.profile) { Image(systemName: "person.crop.circle.fill").font(.system(size: 18)).foregroundStyle(DW.tx).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
                 }
             }
         }
@@ -76,7 +76,7 @@ struct HeroView: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: 560)
+            .frame(height: 600)
             // مؤشّر شرطات مثل الموقع: الحالي أطول وبرتقاليّ
             HStack(spacing: 5) {
                 ForEach(0..<list.count, id: \.self) { i in
@@ -88,31 +88,40 @@ struct HeroView: View {
         .onReceive(timer) { _ in withAnimation(.easeInOut(duration: 0.5)) { page = (page + 1) % max(1, list.count) } }
     }
 
+    /// نفس بنر الموقع الجديد: خلفيّة مغبّشة + بطاقة البوستر بالنصّ + شارة النوع والتقييم + عنوان كبير + «شاهد الآن» و«التفاصيل»
     private func card(_ it: Item) -> some View {
-        ZStack(alignment: .bottom) {
-            NavigationLink(value: Dest.item(it)) {
-                ZStack {
-                    Img(url: Api.img(it.backdrop.isEmpty ? it.poster : it.backdrop, "w780"))
-                        .scaleEffect(zoom ? 1.12 : 1.0)
-                        .animation(.easeInOut(duration: 9).repeatForever(autoreverses: true), value: zoom)
-                        .onAppear { zoom = true }
-                    LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.25),
-                                           .init(color: DW.bg.opacity(0.55), location: 0.55), .init(color: DW.bg.opacity(0.97), location: 1)], startPoint: .top, endPoint: .bottom)
-                }
-            }.buttonStyle(.plain)
+        ZStack(alignment: .top) {
+            Img(url: Api.img(it.backdrop.isEmpty ? it.poster : it.backdrop, "w780"))
+                .frame(maxWidth: .infinity).frame(height: 420).clipped()
+                .blur(radius: 18).opacity(0.55)
+                .overlay(LinearGradient(stops: [.init(color: DW.bg.opacity(0.2), location: 0), .init(color: DW.bg.opacity(0.75), location: 0.6), .init(color: DW.bg, location: 1)], startPoint: .top, endPoint: .bottom))
+                .allowsHitTesting(false)
             VStack(spacing: 12) {
-                HStack(spacing: 6) { Image(systemName: "crown.fill").font(.system(size: 12)); Text("حصريًا على دورلي").font(.cairo(13, .bold)) }
-                    .foregroundStyle(DW.am).padding(.horizontal, 14).padding(.vertical, 6)
-                    .background(DW.am.opacity(0.14), in: Capsule()).overlay(Capsule().stroke(DW.am.opacity(0.45)))
-                Text(it.title).font(.cairo(34, .heavy)).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
-                    .shadow(color: .black.opacity(0.5), radius: 8, y: 2)
-                if let p = plots[it.id] ?? (Api.isAr(it.plot) ? it.plot : nil), !p.isEmpty {
-                    Text(p).font(.cairo(13.5)).foregroundStyle(DW.tx2).multilineTextAlignment(.center).lineLimit(2).padding(.horizontal, 6)
+                NavigationLink(value: Dest.item(it)) {
+                    Color.clear.frame(width: 196, height: 294)
+                        .overlay(Img(url: Api.img(it.poster, "w500")).scaleEffect(zoom ? 1.06 : 1.0)
+                            .animation(.easeInOut(duration: 9).repeatForever(autoreverses: true), value: zoom))
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color(white: 1, opacity: 0.14)))
+                        .shadow(color: .black.opacity(0.6), radius: 22, y: 14)
+                        .onAppear { zoom = true }
+                }.buttonStyle(.plain)
+                .padding(.top, 14)
+                HStack(spacing: 10) {
+                    Text(it.isSeries ? "مسلسل" : "فيلم").font(.cairo(12.5, .bold)).foregroundStyle(DW.onAm)
+                        .padding(.horizontal, 10).padding(.vertical, 3).background(DW.am, in: RoundedRectangle(cornerRadius: 7))
+                    if it.rating > 0 {
+                        HStack(spacing: 3) {
+                            Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color(hex: 0xF5B83D))
+                            Text(String(format: "%.1f", it.rating)).font(.cairo(14, .bold)).foregroundStyle(DW.tx)
+                        }.environment(\.layoutDirection, .leftToRight)
+                    }
+                    if !it.year.isEmpty { Text(it.year).font(.cairo(13)).foregroundStyle(DW.tx2) }
                 }
-                HStack(spacing: 8) {
-                    if !it.year.isEmpty { info(it.year, "السنة") }
-                    info(it.isSeries ? "مسلسل" : "فيلم", "النوع")
-                    if it.rating > 0 { info(String(format: "%.1f", it.rating), "التقييم") }
+                Text(it.title).font(.cairo(28, .bold)).foregroundStyle(DW.tx).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 12)
+                if let p = plots[it.id] ?? (Api.isAr(it.plot) ? it.plot : nil), !p.isEmpty {
+                    Text(p).font(.cairo(14)).foregroundStyle(DW.tx2).multilineTextAlignment(.center).lineLimit(2).lineSpacing(3).padding(.horizontal, 16)
                 }
                 HStack(spacing: 10) {
                     if it.isSeries {
@@ -120,35 +129,29 @@ struct HeroView: View {
                     } else {
                         Button { Player.movie(it) } label: { watchLabel }.buttonStyle(.plain)
                     }
+                    NavigationLink(value: Dest.item(it)) {
+                        Text("التفاصيل").font(.cairo(15, .bold)).foregroundStyle(DW.tx)
+                            .frame(width: 104, height: 50)
+                            .background(DW.bg.opacity(0.4), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color(white: 1, opacity: 0.2)))
+                    }.buttonStyle(.plain)
                     Button { withAnimation(.spring(response: 0.3)) { _ = store.toggle(it) } } label: {
-                        HStack(spacing: 6) { Image(systemName: store.isFav(it) ? "checkmark" : "plus"); Text(store.isFav(it) ? "بقائمتي" : "قائمتي").font(.cairo(14.5, .bold)) }
-                            .foregroundStyle(store.isFav(it) ? DW.onAm : DW.am).padding(.horizontal, 18).frame(height: 48)
-                            .background(store.isFav(it) ? AnyShapeStyle(DW.am) : AnyShapeStyle(DW.am.opacity(0.14)), in: Capsule())
-                            .overlay(Capsule().stroke(DW.am, lineWidth: 1.5))
+                        Image(systemName: store.isFav(it) ? "checkmark" : "plus").font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(store.isFav(it) ? DW.onAm : DW.tx).frame(width: 50, height: 50)
+                            .background(store.isFav(it) ? AnyShapeStyle(DW.am) : AnyShapeStyle(DW.bg.opacity(0.4)), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color(white: 1, opacity: store.isFav(it) ? 0 : 0.2)))
                     }.buttonStyle(.plain)
                 }
+                .padding(.horizontal, 16).padding(.top, 4)
             }
-            .padding(.horizontal, 18).padding(.bottom, 22)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 26))
-        .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color(white: 1, opacity: 0.12)))
-        .padding(.horizontal, 14)
     }
 
     private var watchLabel: some View {
-        HStack(spacing: 8) { Image(systemName: "play.fill"); Text("شاهد الآن").font(.cairo(15.5, .heavy)) }
-            .foregroundStyle(DW.onAm).padding(.horizontal, 24).frame(height: 48)
-            .background(LinearGradient(colors: [Color(red: 1, green: 0.72, blue: 0.3), DW.am, Color(red: 1, green: 0.48, blue: 0)], startPoint: .topLeading, endPoint: .bottomTrailing), in: Capsule())
-            .shadow(color: Color(red: 1, green: 0.48, blue: 0).opacity(0.45), radius: 14, y: 6)
-    }
-
-    private func info(_ v: String, _ l: String) -> some View {
-        VStack(spacing: 1) {
-            Text(v).font(.cairo(15, .heavy)).foregroundStyle(.white).lineLimit(1)
-            Text(l).font(.cairo(11)).foregroundStyle(DW.tx3)
-        }
-        .frame(minWidth: 74).padding(.vertical, 7).padding(.horizontal, 8)
-        .background(DW.bg.opacity(0.55), in: RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(white: 1, opacity: 0.12)))
+        HStack(spacing: 8) { Image(systemName: "play.fill").font(.system(size: 14)); Text("شاهد الآن").font(.cairo(16, .bold)) }
+            .foregroundStyle(DW.onAm).frame(maxWidth: .infinity).frame(height: 50)
+            .background(DW.am, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: DW.am.opacity(0.35), radius: 14, y: 6)
     }
 }
 
@@ -280,7 +283,7 @@ struct SearchView: View {
         VStack(alignment: .leading, spacing: 12) {
             if !recent.isEmpty {
                 HStack {
-                    Text("آخر ما بحثت عنه").font(.cairo(15, .heavy)).foregroundStyle(Color.white)
+                    Text("آخر ما بحثت عنه").font(.cairo(15, .heavy)).foregroundStyle(DW.tx)
                     Spacer()
                     Button("مسح") { Prefs.recent = []; recent = [] }.font(.cairo(12.5, .bold)).foregroundStyle(DW.tx3)
                 }
@@ -289,13 +292,13 @@ struct SearchView: View {
                         ForEach(recent, id: \.self) { r in
                             Button { q = r } label: {
                                 HStack(spacing: 6) { Image(systemName: "clock.arrow.circlepath").font(.system(size: 12)); Text(r).font(.cairo(13.5, .semibold)).lineLimit(1) }
-                                    .foregroundStyle(Color.white).padding(.horizontal, 14).frame(height: 36).background(DW.s2, in: Capsule())
+                                    .foregroundStyle(DW.tx).padding(.horizontal, 14).frame(height: 36).background(DW.s2, in: Capsule())
                             }.buttonStyle(.plain)
                         }
                     }.padding(.horizontal, 20)
                 }.padding(.horizontal, -20)
             }
-            Text("تصفّح المكتبة").font(.cairo(15, .heavy)).foregroundStyle(Color.white).padding(.top, recent.isEmpty ? 0 : 10)
+            Text("تصفّح المكتبة").font(.cairo(15, .heavy)).foregroundStyle(DW.tx).padding(.top, recent.isEmpty ? 0 : 10)
             LazyVGrid(columns: tiles, spacing: 10) {
                 ForEach(Api.groups, id: \.id) { g in
                     NavigationLink(value: Dest.browse(grp: g.id, label: g.name)) {
@@ -303,7 +306,7 @@ struct SearchView: View {
                             Image(systemName: g.icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(DW.am)
                                 .frame(width: 38, height: 38).background(DW.am.opacity(0.13), in: RoundedRectangle(cornerRadius: 11))
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(g.name).font(.cairo(14.5, .bold)).foregroundStyle(Color.white)
+                                Text(g.name).font(.cairo(14.5, .bold)).foregroundStyle(DW.tx)
                                 if let n = stats[g.id], n > 0 { Text("\(n) عمل").font(.cairo(11)).foregroundStyle(DW.tx3) }
                             }
                             Spacer(minLength: 0)
@@ -336,7 +339,7 @@ struct SearchView: View {
         if shown.isEmpty && !loading {
             VStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").font(.system(size: 36)).foregroundStyle(DW.tx3)
-                Text(all.isEmpty ? "ما لكينا شي بهذا الاسم" : "ما أكو نتائج بهذا الفلتر").font(.cairo(16, .heavy)).foregroundStyle(Color.white)
+                Text(all.isEmpty ? "ما لكينا شي بهذا الاسم" : "ما أكو نتائج بهذا الفلتر").font(.cairo(16, .heavy)).foregroundStyle(DW.tx)
                 if !sugg.isEmpty {
                     Text("يمكن قصدك:").font(.cairo(13)).foregroundStyle(DW.tx3)
                     ForEach(sugg, id: \.self) { s in

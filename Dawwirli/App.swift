@@ -8,8 +8,8 @@ struct DawwirliApp: App {
         let tb = UITabBarAppearance(); tb.configureWithOpaqueBackground(); tb.backgroundColor = UIColor(DW.s1)
         UITabBar.appearance().standardAppearance = tb; UITabBar.appearance().scrollEdgeAppearance = tb
         let nb = UINavigationBarAppearance(); nb.configureWithTransparentBackground()
-        nb.titleTextAttributes = [.foregroundColor: UIColor.white, .font: UIFont(name: "Cairo-Bold", size: 17) ?? .boldSystemFont(ofSize: 17)]
-        nb.largeTitleTextAttributes = [.foregroundColor: UIColor.white, .font: UIFont(name: "Cairo-ExtraBold", size: 30) ?? .boldSystemFont(ofSize: 30)]
+        nb.titleTextAttributes = [.foregroundColor: UIColor(DW.tx), .font: DWFont.ui(17)]
+        nb.largeTitleTextAttributes = [.foregroundColor: UIColor(DW.tx), .font: DWFont.ui(30)]
         UINavigationBar.appearance().standardAppearance = nb; UINavigationBar.appearance().scrollEdgeAppearance = nb
         UINavigationBar.appearance().tintColor = UIColor(DW.am)
         _ = DL.shared    // يكمّل التنزيلات اللي كانت شغّالة قبل ما ينسدّ التطبيق
@@ -27,8 +27,10 @@ struct DawwirliApp: App {
 }
 
 struct RootView: View {
-    @State private var tab = 0
-    @State private var splash = true
+    /// صور المحاكي بالبناء السحابيّ: DW_SHOT=home يتخطّى الترحيب والإعلانات، DW_TAB يختار التبويب
+    private static let shot = ProcessInfo.processInfo.environment["DW_SHOT"]
+    @State private var tab = Int(ProcessInfo.processInfo.environment["DW_TAB"] ?? "") ?? 0
+    @State private var splash = RootView.shot != "home"
     @Environment(\.scenePhase) private var phase
     @ObservedObject private var chrome = Chrome.shared
     /// مسار كلّ تبويب — نضغط تبويبنا الحاليّ مرّة ثانية ⇒ يرجع لأوّل صفحته (مثل تطبيقات آبل)
@@ -54,7 +56,7 @@ struct RootView: View {
             .scaleEffect(splash ? 0.96 : 1)
 
             // الإعلانات المنبثقة + إعلان الموقع + تنبيه التحديث — بعد الترحيب
-            if !splash {
+            if !splash && RootView.shot == nil {
                 NoticeOverlay { it in
                     withAnimation { tab = 0 }
                     paths[0].append(Dest.item(it))
@@ -74,39 +76,67 @@ struct RootView: View {
     }
 }
 
-/// شريط تبويب زجاجيّ عائم — نفس شريط الموقع على الموبايل (التبويب الحالي بخلفيّة برتقاليّة شفّافة)
+/// الشريط السفليّ بنفس شكل الموقع الجديد: أفلام · مسلسلات · (الرئيسيّة بدائرة رمّانيّة بالنصّ) · التلفزيون · بحث
 struct FloatingTabBar: View {
     @Binding var tab: Int
     var onTap: (Int) -> Void = { _ in }
-    private let items: [(String, String)] = [("الرئيسيّة", "house.fill"), ("أفلام", "film.fill"), ("مسلسلات", "tv.fill"),
-                                             ("مباشر", "dot.radiowaves.left.and.right"), ("بحث", "magnifyingglass")]
+    /// (رقم التبويب، الاسم، الأيقونة) بالترتيب من اليمين
+    private let side: [(Int, String, String)] = [(1, "أفلام", "film"), (2, "مسلسلات", "tv"), (0, "الرئيسيّة", "house.fill"), (3, "التلفزيون", "dot.radiowaves.left.and.right"), (4, "بحث", "magnifyingglass")]
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(items.indices, id: \.self) { i in
-                let on = tab == i
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onTap(i)
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { tab = i }
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: items[i].1).font(.system(size: 18, weight: .semibold))
-                        Text(items[i].0).font(.cairo(11, .bold)).lineLimit(1)
-                    }
-                    .foregroundStyle(on ? DW.am : DW.tx3)
-                    .frame(maxWidth: .infinity).frame(height: 54)
-                    .background { if on { RoundedRectangle(cornerRadius: 16).fill(DW.am.opacity(0.15)).overlay(RoundedRectangle(cornerRadius: 16).stroke(DW.am.opacity(0.25))) } }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        HStack(alignment: .bottom, spacing: 0) {
+            ForEach(side, id: \.0) { t in
+                if t.0 == 0 { homeButton } else { item(t.0, t.1, t.2) }
             }
         }
-        .padding(6)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .background(DW.s1.opacity(0.7), in: RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color(white: 1, opacity: 0.1)))
-        .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
-        .padding(.horizontal, 12).padding(.bottom, 4)
+        .padding(.horizontal, 6)
+        .frame(height: 62)
+        .background(alignment: .top) {
+            DW.bg.opacity(0.94)
+                .background(.ultraThinMaterial)
+                .overlay(alignment: .top) { Rectangle().fill(DW.line).frame(height: 1) }
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    private func tap(_ i: Int) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        onTap(i)
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { tab = i }
+    }
+
+    private func item(_ i: Int, _ title: String, _ icon: String) -> some View {
+        let on = tab == i
+        return Button { tap(i) } label: {
+            VStack(spacing: 4) {
+                Image(systemName: on && (icon == "film" || icon == "tv") ? icon + ".fill" : icon).font(.system(size: 19, weight: on ? .semibold : .regular))
+                    .frame(height: 22)
+                Text(title).font(.cairo(11, on ? .bold : .medium)).lineLimit(1)
+            }
+            .foregroundStyle(on ? DW.am : DW.tx2)
+            .frame(maxWidth: .infinity).frame(height: 62)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var homeButton: some View {
+        let on = tab == 0
+        return Button { tap(0) } label: {
+            VStack(spacing: 3) {
+                ZStack {
+                    Circle().fill(DW.bg).frame(width: 70, height: 70)
+                    Circle().fill(on ? AnyShapeStyle(DW.accGrad) : AnyShapeStyle(DW.s2)).frame(width: 58, height: 58)
+                        .shadow(color: DW.am.opacity(on ? 0.55 : 0), radius: 14, y: 4)
+                        .overlay(Circle().stroke(DW.am.opacity(on ? 0.0 : 0.5), lineWidth: 1.5))
+                    Image(systemName: "house.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(on ? DW.onAm : DW.am)
+                }
+                .offset(y: -6)
+                Text("الرئيسيّة").font(.cairo(11, .bold)).foregroundStyle(on ? DW.tx : DW.tx2).offset(y: -6)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

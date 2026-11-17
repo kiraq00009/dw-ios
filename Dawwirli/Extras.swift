@@ -126,7 +126,7 @@ struct AccountView: View {
     private var codeCard: some View {
         VStack(spacing: 10) {
             Image(systemName: "key.fill").font(.system(size: 22)).foregroundStyle(DW.am)
-            Text("هذا كودك السرّيّ").font(.cairo(16, .heavy)).foregroundStyle(Color.white)
+            Text("هذا كودك السرّيّ").font(.cairo(16, .heavy)).foregroundStyle(DW.tx)
             Text(newCode).font(.system(size: 30, weight: .black, design: .monospaced)).foregroundStyle(DW.am).textSelection(.enabled)
                 .padding(.horizontal, 18).padding(.vertical, 8).background(DW.am.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             Text("احفظه هسه — ما ينعرض مرّة ثانية. تدخل بيه من أيّ جهاز أو من الموقع.").font(.cairo(12.5)).foregroundStyle(DW.tx2).multilineTextAlignment(.center)
@@ -136,7 +136,7 @@ struct AccountView: View {
                         .padding(.horizontal, 18).frame(height: 44).background(DW.am, in: Capsule())
                 }.buttonStyle(.plain)
                 Button { newCode = "" } label: {
-                    Text("حفظته").font(.cairo(14, .bold)).foregroundStyle(Color.white).padding(.horizontal, 18).frame(height: 44).overlay(Capsule().stroke(Color(white: 1, opacity: 0.25)))
+                    Text("حفظته").font(.cairo(14, .bold)).foregroundStyle(DW.tx).padding(.horizontal, 18).frame(height: 44).overlay(Capsule().stroke(Color(white: 1, opacity: 0.25)))
                 }.buttonStyle(.plain)
             }
         }
@@ -148,7 +148,7 @@ struct AccountView: View {
         VStack(spacing: 14) {
             VStack(spacing: 6) {
                 Image(systemName: "person.crop.circle.badge.checkmark").font(.system(size: 44)).foregroundStyle(DW.green)
-                Text(acc.user).font(.cairo(22, .heavy)).foregroundStyle(Color.white)
+                Text(acc.user).font(.cairo(22, .heavy)).foregroundStyle(DW.tx)
                 Text("قائمتك ومواضع أفلامك تنحفظ بحسابك وتنتقل بين أجهزتك والموقع").font(.cairo(12.5)).foregroundStyle(DW.tx3).multilineTextAlignment(.center)
             }.padding(.top, 8)
             HStack(spacing: 10) {
@@ -194,12 +194,12 @@ struct AccountView: View {
     private func field(_ ph: String, text: Binding<String>, mono: Bool) -> some View {
         TextField("", text: text, prompt: Text(ph).foregroundColor(DW.tx3))
             .font(mono ? .system(size: 17, weight: .bold, design: .monospaced) : .cairo(16, .bold))
-            .foregroundStyle(Color.white).multilineTextAlignment(.center)
+            .foregroundStyle(DW.tx).multilineTextAlignment(.center)
             .textInputAutocapitalization(mono ? .characters : .never).autocorrectionDisabled()
             .padding(.vertical, 13).padding(.horizontal, 14).background(DW.s2, in: RoundedRectangle(cornerRadius: 14))
     }
     private func box(_ v: String, _ l: String) -> some View {
-        VStack(spacing: 1) { Text(v).font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(Color.white); Text(l).font(.cairo(11)).foregroundStyle(DW.tx3) }
+        VStack(spacing: 1) { Text(v).font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(DW.tx); Text(l).font(.cairo(11)).foregroundStyle(DW.tx3) }
             .frame(maxWidth: .infinity).padding(.vertical, 10).background(DW.s1, in: RoundedRectangle(cornerRadius: 14))
     }
 }
@@ -273,7 +273,7 @@ struct NoticeOverlay: View {
             if let a = n.announce {
                 HStack(spacing: 10) {
                     Image(systemName: "megaphone.fill").foregroundStyle(DW.am)
-                    Text(a.text).font(.cairo(13, .bold)).foregroundStyle(Color.white).lineLimit(3)
+                    Text(a.text).font(.cairo(13, .bold)).foregroundStyle(DW.tx).lineLimit(3)
                     Spacer(minLength: 0)
                     Button { n.dismissAnnounce() } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .heavy)).foregroundStyle(DW.tx2).frame(width: 30, height: 30) }
                 }
@@ -308,7 +308,7 @@ struct NoticeOverlay: View {
         shell {
             VStack(spacing: 12) {
                 Image(systemName: "arrow.down.app.fill").font(.system(size: 40)).foregroundStyle(DW.am).padding(.top, 22)
-                Text("تحديث جديد لدورلي" + (u.version.isEmpty ? "" : "  \(u.version)")).font(.cairo(18, .heavy)).foregroundStyle(Color.white)
+                Text("تحديث جديد لدورلي" + (u.version.isEmpty ? "" : "  \(u.version)")).font(.cairo(18, .heavy)).foregroundStyle(DW.tx)
                 if !u.notes.isEmpty { Text(u.notes).font(.cairo(13.5)).foregroundStyle(DW.tx2).multilineTextAlignment(.center).padding(.horizontal, 18) }
                 Button { if let x = URL(string: u.url) { openURL(x) }; n.snoozeUpdate() } label: {
                     Text("نزّل التحديث").font(.cairo(15.5, .heavy)).foregroundStyle(DW.onAm).frame(maxWidth: .infinity).frame(height: 48).background(DW.am, in: Capsule())
@@ -333,7 +333,7 @@ struct NoticeOverlay: View {
                             Text(p.badge).font(.cairo(11.5, .bold)).foregroundStyle(DW.am).padding(.horizontal, 10).padding(.vertical, 3)
                                 .background(DW.am.opacity(0.14), in: Capsule()).overlay(Capsule().stroke(DW.am.opacity(0.4)))
                         }
-                        if !p.title.isEmpty { Text(Api.clean(p.title).isEmpty ? p.title : Api.clean(p.title)).font(.cairo(19, .heavy)).foregroundStyle(Color.white).multilineTextAlignment(.center) }
+                        if !p.title.isEmpty { Text(Api.clean(p.title).isEmpty ? p.title : Api.clean(p.title)).font(.cairo(19, .heavy)).foregroundStyle(DW.tx).multilineTextAlignment(.center) }
                         if !p.text.isEmpty { Text(p.text).font(.cairo(13.5)).foregroundStyle(DW.tx2).multilineTextAlignment(.center).lineSpacing(3) }
                         if p.target != nil || !p.url.isEmpty {
                             Button {
@@ -352,7 +352,7 @@ struct NoticeOverlay: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 24))
                 Button { n.closePop("close") } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Color.white)
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(DW.tx)
                         .frame(width: 34, height: 34).background(Color.black.opacity(0.55), in: Circle())
                 }.padding(10)
             }
@@ -527,7 +527,7 @@ struct DLButton: View {
                     }
                     .frame(width: 38, height: 38).background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(have ? "منزَّل على جهازك" : (p != nil ? "جارِ التنزيل…" : "تنزيل")).font(.cairo(14.5, .heavy)).foregroundStyle(Color.white)
+                        Text(have ? "منزَّل على جهازك" : (p != nil ? "جارِ التنزيل…" : "تنزيل")).font(.cairo(14.5, .heavy)).foregroundStyle(DW.tx)
                         Text(have ? "اضغط وشوفه بلا نت" : (p != nil ? "اضغط للإلغاء — يكمّل حتى لو طلعت من التطبيق" : "احفظه وشوفه بلا نت")).font(.cairo(11.5)).foregroundStyle(DW.tx3).lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -600,7 +600,7 @@ struct DownloadsView: View {
             if dl.done.isEmpty && dl.progress.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "arrow.down.circle").font(.system(size: 44)).foregroundStyle(DW.tx3)
-                    Text("ما عندك تنزيلات بعد").font(.cairo(16, .heavy)).foregroundStyle(Color.white)
+                    Text("ما عندك تنزيلات بعد").font(.cairo(16, .heavy)).foregroundStyle(DW.tx)
                     Text("افتح أيّ فيلم أو حلقة واضغط «تنزيل» — وتشوفه بلا نت.").font(.cairo(13)).foregroundStyle(DW.tx3).multilineTextAlignment(.center)
                 }.padding(.top, 70).padding(.horizontal, 30)
             }
@@ -618,7 +618,7 @@ struct DownloadsView: View {
                             HStack(spacing: 12) {
                                 Color.clear.frame(width: 64, height: 92).overlay(Img(url: Api.img(r.card.poster))).clipShape(RoundedRectangle(cornerRadius: 10))
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(r.title).font(.cairo(14.5, .bold)).foregroundStyle(Color.white).lineLimit(2).multilineTextAlignment(.leading)
+                                    Text(r.title).font(.cairo(14.5, .bold)).foregroundStyle(DW.tx).lineLimit(2).multilineTextAlignment(.leading)
                                     if !r.label.isEmpty { Text(r.label).font(.cairo(12, .bold)).foregroundStyle(DW.am) }
                                     Text(mb(r.size)).font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(DW.tx3)
                                 }

@@ -36,12 +36,30 @@ jobs:
           mkdir -p Payload && cp -R build/Release-iphoneos/Dawwirli.app Payload/
           zip -qry Dawwirli-unsigned.ipa Payload
 
-      - name: Simulator build (للتأكّد إنّه يشتغل على المحاكي)
+      - name: Simulator build + screenshots
         run: |
-          set -o pipefail
-          xcodebuild -project Dawwirli.xcodeproj -scheme Dawwirli -configuration Debug \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build-sim" build | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          set +e
+          DEV=$(xcrun simctl create shots "iPhone 16")
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl status_bar "$DEV" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          xcodebuild -project Dawwirli.xcodeproj -scheme Dawwirli -configuration Debug -sdk iphonesimulator             -destination "id=$DEV" CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build-sim" build > sim.log 2>&1
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" sim.log | sort -u | head -20
+          xcrun simctl install "$DEV" build-sim/Debug-iphonesimulator/Dawwirli.app
+          mkdir -p shots
+          # تسخين (أوّل تشغيل بطيء) — نفتح الرئيسيّة ونسكّر
+          SIMCTL_CHILD_DW_SHOT=home xcrun simctl launch "$DEV" watch.dawwirli.app >/dev/null; sleep 25
+          xcrun simctl terminate "$DEV" watch.dawwirli.app
+          # الترحيب (أوّل مرّة: المفتاح dw_welcome_18 ممسوح)
+          SIMCTL_CHILD_DW_SHOT=welcome xcrun simctl launch "$DEV" watch.dawwirli.app >/dev/null
+          sleep 1.3; xcrun simctl io "$DEV" screenshot shots/1-welcome-anim.png
+          sleep 4; xcrun simctl io "$DEV" screenshot shots/2-welcome.png
+          xcrun simctl terminate "$DEV" watch.dawwirli.app
+          for T in 0 1 3 4; do
+            SIMCTL_CHILD_DW_SHOT=home SIMCTL_CHILD_DW_TAB=$T xcrun simctl launch "$DEV" watch.dawwirli.app >/dev/null
+            sleep 12; xcrun simctl io "$DEV" screenshot shots/3-tab$T.png
+            xcrun simctl terminate "$DEV" watch.dawwirli.app
+          done
+          sips -Z 1100 shots/*.png >/dev/null 2>&1; ls -la shots
 
       - name: Signed IPA (إذا الأسرار موجودة)
         if: env.HAS_P12 == 'true'
@@ -75,3 +93,5 @@ jobs:
           path: |
             Dawwirli-*.ipa
             build.log
+            sim.log
+            shots

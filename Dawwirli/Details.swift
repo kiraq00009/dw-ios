@@ -26,7 +26,7 @@ struct DetailsView: View {
                     Color.clear.frame(width: 96).aspectRatio(2/3, contentMode: .fit).overlay(Img(url: Api.img(item.poster))).clipShape(RoundedRectangle(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.isSeries ? "مسلسل" : "فيلم").font(.cairo(12, .bold)).foregroundStyle(DW.am)
-                        Text(item.title).font(.cairo(22, .heavy)).foregroundStyle(.white).lineLimit(3)
+                        Text(item.title).font(.cairo(22, .heavy)).foregroundStyle(DW.tx).lineLimit(3)
                         if !meta.isEmpty { Text(meta).font(.cairo(12.5)).foregroundStyle(DW.tx2) }
                     }
                     Spacer(minLength: 0)
@@ -44,7 +44,7 @@ struct DetailsView: View {
                         // مشاركة: رابط مباشر يفتح نفس العمل بالموقع
                         if let u = URL(string: Cfg.base + "/?" + (item.isSeries ? "s=" : "m=") + Api.enc(item.id)) {
                             ShareLink(item: u, message: Text("شوف «\(item.title)» على دورلي")) {
-                                Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white)
+                                Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(DW.tx)
                                     .frame(width: 50, height: 50).overlay(Circle().stroke(Color(white: 1, opacity: 0.2)))
                             }.buttonStyle(.plain)
                         }
@@ -137,7 +137,7 @@ struct DetailsView: View {
                     HStack(spacing: 12) {
                         ZStack {
                             Color.clear.frame(width: 132).aspectRatio(16/9, contentMode: .fit).overlay(Img(url: Api.img(e.still, "w300"))).clipShape(RoundedRectangle(cornerRadius: 10))
-                            Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(.white).frame(width: 32, height: 32).background(DW.bg.opacity(0.6), in: Circle())
+                            Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(DW.tx).frame(width: 32, height: 32).background(DW.bg.opacity(0.6), in: Circle())
                         }
                         .overlay(alignment: .bottom) {
                             if let r = store.pos("series", e.id), r.d > 0 {
@@ -147,7 +147,7 @@ struct DetailsView: View {
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text("الحلقة \(e.num)").font(.cairo(12, .bold)).foregroundStyle(DW.am)
-                            Text(e.title.isEmpty ? "الحلقة \(e.num)" : e.title).font(.cairo(14, .semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.leading)
+                            Text(e.title.isEmpty ? "الحلقة \(e.num)" : e.title).font(.cairo(14, .semibold)).foregroundStyle(DW.tx).lineLimit(2).multilineTextAlignment(.leading)
                             if e.dur > 0 { Text("\(e.dur / 60) دقيقة").font(.cairo(11.5)).foregroundStyle(DW.tx3) }
                         }
                         Spacer(minLength: 0)

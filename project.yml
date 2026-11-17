@@ -15,8 +15,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: watch.dawwirli.app
         PRODUCT_NAME: Dawwirli
-        MARKETING_VERSION: "1.7"
-        CURRENT_PROJECT_VERSION: "8"
+        MARKETING_VERSION: "1.8"
+        CURRENT_PROJECT_VERSION: "9"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -31,7 +31,7 @@ targets:
     info:
       path: Dawwirli/Info.plist
       properties:
-        UIAppFonts: [Cairo.ttf]
+        UIAppFonts: [plex_r.ttf, plex_m.ttf, plex_sb.ttf, plex_b.ttf]
         UIBackgroundModes: [audio]
         UIUserInterfaceStyle: Dark
         CFBundleDevelopmentRegion: ar

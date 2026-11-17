@@ -35,19 +35,19 @@ struct ProfileView: View {
                 // الرأس
                 VStack(spacing: 10) {
                     ZStack {
-                        Circle().fill(LinearGradient(colors: [Color(red: 1, green: 0.72, blue: 0.3), Color(red: 1, green: 0.42, blue: 0)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 86, height: 86).shadow(color: Color(red: 1, green: 0.48, blue: 0).opacity(0.5), radius: 18, y: 8)
+                        Circle().fill(DW.accGrad)
+                            .frame(width: 86, height: 86).shadow(color: DW.am.opacity(0.45), radius: 18, y: 8)
                         Text(String(name.trimmingCharacters(in: .whitespaces).first ?? "D")).font(.system(size: 36, weight: .black, design: .rounded)).foregroundStyle(DW.onAm)
                     }
                     if editing {
                         TextField("", text: $name, prompt: Text("اكتب اسمك").foregroundColor(DW.tx3))
-                            .font(.cairo(17, .bold)).multilineTextAlignment(.center).foregroundStyle(Color.white)
+                            .font(.cairo(17, .bold)).multilineTextAlignment(.center).foregroundStyle(DW.tx)
                             .padding(10).background(DW.s2, in: RoundedRectangle(cornerRadius: 12)).frame(maxWidth: 240)
                             .onSubmit { editing = false }
                     } else {
                         Button { editing = true } label: {
                             HStack(spacing: 6) { Text(name.isEmpty ? "ضيف اسمك" : name).font(.cairo(20, .heavy)); Image(systemName: "pencil").font(.system(size: 13)) }
-                                .foregroundStyle(Color.white)
+                                .foregroundStyle(DW.tx)
                         }.buttonStyle(.plain)
                     }
                     HStack(spacing: 10) {
@@ -83,7 +83,7 @@ struct ProfileView: View {
                     }.buttonStyle(.plain)
                 }
                 VStack(spacing: 4) {
-                    Image("Logo").resizable().frame(width: 34, height: 34).opacity(0.9)
+                    DWMark().frame(width: 34, height: 34).opacity(0.9)
                     Text("Dawwirli \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
                         .font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(DW.tx3)
                     Text("منصّة البثّ الأولى في الشرق الأوسط").font(.cairo(11.5)).foregroundStyle(DW.tx3)
@@ -96,7 +96,7 @@ struct ProfileView: View {
     }
 
     private func stat(_ v: String, _ l: String) -> some View {
-        VStack(spacing: 1) { Text(v).font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(Color.white); Text(l).font(.cairo(11)).foregroundStyle(DW.tx3) }
+        VStack(spacing: 1) { Text(v).font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(DW.tx); Text(l).font(.cairo(11)).foregroundStyle(DW.tx3) }
             .frame(maxWidth: .infinity).padding(.vertical, 10).background(DW.s1, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(white: 1, opacity: 0.07)))
     }
@@ -109,10 +109,10 @@ struct ProfileView: View {
     }
     private func rowLabel(_ ic: String, _ t: String, _ sub: String, _ c: Color) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: ic).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white)
+            Image(systemName: ic).font(.system(size: 16, weight: .semibold)).foregroundStyle(DW.tx)
                 .frame(width: 36, height: 36).background(c.gradient, in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 1) {
-                Text(t).font(.cairo(15, .bold)).foregroundStyle(Color.white)
+                Text(t).font(.cairo(15, .bold)).foregroundStyle(DW.tx)
                 Text(sub).font(.cairo(11.5)).foregroundStyle(DW.tx3).lineLimit(1)
             }
             Spacer()
@@ -138,7 +138,7 @@ struct ResumeView: View {
                             HStack(spacing: 12) {
                                 Color.clear.frame(width: 64, height: 92).overlay(Img(url: Api.img(r.card.poster))).clipShape(RoundedRectangle(cornerRadius: 10))
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(r.card.title).font(.cairo(14.5, .bold)).foregroundStyle(Color.white).lineLimit(1)
+                                    Text(r.card.title).font(.cairo(14.5, .bold)).foregroundStyle(DW.tx).lineLimit(1)
                                     Text(r.label.isEmpty ? "بقي \(max(1, Int((r.d - r.t) / 60))) دقيقة" : r.label).font(.cairo(12)).foregroundStyle(DW.tx3)
                                     GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(Color(white: 1, opacity: 0.15)); Capsule().fill(DW.am).frame(width: g.size.width * min(1, max(0.03, r.t / max(1, r.d)))) } }
                                         .frame(height: 4).environment(\.layoutDirection, .leftToRight)
@@ -194,11 +194,11 @@ struct ChatView: View {
             VStack(spacing: 8) {
                 if name.trimmingCharacters(in: .whitespaces).isEmpty {
                     TextField("", text: $name, prompt: Text("اسمك (حتى نعرف منو نكلّم)").foregroundColor(DW.tx3))
-                        .font(.cairo(14)).foregroundStyle(Color.white).padding(12).background(DW.s2, in: RoundedRectangle(cornerRadius: 14))
+                        .font(.cairo(14)).foregroundStyle(DW.tx).padding(12).background(DW.s2, in: RoundedRectangle(cornerRadius: 14))
                 }
                 HStack(spacing: 8) {
                     TextField("", text: $text, prompt: Text("اكتب رسالتك…").foregroundColor(DW.tx3), axis: .vertical)
-                        .lineLimit(1...4).font(.cairo(14.5)).foregroundStyle(Color.white).focused($focus)
+                        .lineLimit(1...4).font(.cairo(14.5)).foregroundStyle(DW.tx).focused($focus)
                         .padding(.horizontal, 14).padding(.vertical, 11).background(DW.s2, in: RoundedRectangle(cornerRadius: 20))
                     Button(action: send) {
                         Image(systemName: sending ? "hourglass" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(DW.onAm)
@@ -295,7 +295,7 @@ struct BotView: View {
     }
 
     private func avatar(_ s: CGFloat) -> some View {
-        Image(systemName: "sparkles").font(.system(size: s * 0.42, weight: .bold)).foregroundStyle(Color.white)
+        Image(systemName: "sparkles").font(.system(size: s * 0.42, weight: .bold)).foregroundStyle(DW.tx)
             .frame(width: s, height: s)
             .background(LinearGradient(colors: [Color(red: 0.62, green: 0.48, blue: 1), Color(red: 0.32, green: 0.25, blue: 0.9)], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
     }
@@ -304,7 +304,7 @@ struct BotView: View {
         HStack(spacing: 12) {
             avatar(48)
             VStack(alignment: .leading, spacing: 2) {
-                Text("هلا! أني مساعد دورلي").font(.cairo(17, .heavy)).foregroundStyle(Color.white)
+                Text("هلا! أني مساعد دورلي").font(.cairo(17, .heavy)).foregroundStyle(DW.tx)
                 Text("اختار مزاجك وأختارلك، أو اكتب اسم فلم أو ممثّل أو قصّة تتذكّرها.").font(.cairo(12.5)).foregroundStyle(DW.tx2).lineSpacing(2)
             }
             Spacer(minLength: 0)
@@ -324,7 +324,7 @@ struct BotView: View {
     private var moodPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("شنو مزاجك اليوم؟").font(.cairo(15.5, .heavy)).foregroundStyle(Color.white)
+                Text("شنو مزاجك اليوم؟").font(.cairo(15.5, .heavy)).foregroundStyle(DW.tx)
                 Spacer()
                 HStack(spacing: 0) { seg("فلم", !series) { series = false }; seg("مسلسل", series) { series = true } }
                     .padding(3).background(DW.s2, in: Capsule())
@@ -335,7 +335,7 @@ struct BotView: View {
                         HStack(spacing: 10) {
                             Text(m.emoji).font(.system(size: 20)).frame(width: 38, height: 38)
                                 .background(Color(white: 1, opacity: 0.07), in: RoundedRectangle(cornerRadius: 11))
-                            Text(m.name).font(.cairo(14, .bold)).foregroundStyle(Color.white).lineLimit(1)
+                            Text(m.name).font(.cairo(14, .bold)).foregroundStyle(DW.tx).lineLimit(1)
                             Spacer(minLength: 0)
                         }
                         .padding(8).background(DW.s1, in: RoundedRectangle(cornerRadius: 15))
@@ -350,7 +350,7 @@ struct BotView: View {
     private var inputBar: some View {
         HStack(spacing: 8) {
             TextField("", text: $text, prompt: Text("اسم فلم، ممثّل، أو «فلم عن…»").foregroundColor(DW.tx3))
-                .font(.cairo(14.5)).foregroundStyle(Color.white).submitLabel(.send).onSubmit(ask).focused($focus)
+                .font(.cairo(14.5)).foregroundStyle(DW.tx).submitLabel(.send).onSubmit(ask).focused($focus)
                 .padding(.horizontal, 16).frame(height: 44).background(DW.s2, in: Capsule())
                 .overlay(Capsule().stroke(Color(white: 1, opacity: 0.08)))
             Button(action: ask) {
@@ -373,7 +373,7 @@ struct BotView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 8) {
                     avatar(28)
-                    Text(l.text).font(.cairo(14.5)).foregroundStyle(Color.white)
+                    Text(l.text).font(.cairo(14.5)).foregroundStyle(DW.tx)
                         .padding(.horizontal, 14).padding(.vertical, 9).background(DW.s2, in: RoundedRectangle(cornerRadius: 18))
                     Spacer(minLength: 30)
                 }
@@ -485,7 +485,7 @@ struct SettingsView: View {
         HStack(spacing: 12) {
             Image(systemName: ic).font(.system(size: 15, weight: .semibold)).foregroundStyle(DW.am).frame(width: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text(t).font(.cairo(14.5, .bold)).foregroundStyle(Color.white)
+                Text(t).font(.cairo(14.5, .bold)).foregroundStyle(DW.tx)
                 Text(sub).font(.cairo(11.5)).foregroundStyle(DW.tx3)
             }
         }

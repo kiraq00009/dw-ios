@@ -80,10 +80,10 @@ final class PlayerVC: AVPlayerViewController {
         let ov = contentOverlayView ?? view!
         for l in [subLabel, msgLabel] { l.translatesAutoresizingMaskIntoConstraints = false; l.numberOfLines = 0; l.textAlignment = .center; ov.addSubview(l) }
         let subPt: CGFloat = [17, 22, 28][max(0, min(2, Prefs.subSize))]
-        subLabel.font = UIFont(name: "Cairo-Bold", size: subPt) ?? .boldSystemFont(ofSize: subPt)
+        subLabel.font = DWFont.ui(subPt)
         subLabel.textColor = .white
         subLabel.layer.shadowColor = UIColor.black.cgColor; subLabel.layer.shadowRadius = 3; subLabel.layer.shadowOpacity = 1; subLabel.layer.shadowOffset = .zero
-        msgLabel.font = UIFont(name: "Cairo-Bold", size: 17) ?? .boldSystemFont(ofSize: 17)
+        msgLabel.font = DWFont.ui(17)
         msgLabel.textColor = UIColor.white.withAlphaComponent(0.85)
         NSLayoutConstraint.activate([
             subLabel.leadingAnchor.constraint(equalTo: ov.leadingAnchor, constant: 40), subLabel.trailingAnchor.constraint(equalTo: ov.trailingAnchor, constant: -40),

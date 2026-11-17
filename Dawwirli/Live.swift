@@ -139,7 +139,7 @@ private struct SportsTV: View {
                 PlayerBox(player: eng.player)
                 if eng.failed {
                     VStack(spacing: 10) {
-                        Text("هذي القناة ما تشتغل هسه").font(.cairo(15, .bold)).foregroundStyle(Color.white)
+                        Text("هذي القناة ما تشتغل هسه").font(.cairo(15, .bold)).foregroundStyle(DW.tx)
                         HStack(spacing: 8) {
                             ChipView(title: "إعادة المحاولة", on: false) { if let c = cur { play(c) } }
                             ChipView(title: "القناة التالية", on: true) { step(1) }
@@ -157,8 +157,8 @@ private struct SportsTV: View {
 
             HStack(spacing: 10) {
                 HStack(spacing: 4) { Circle().fill(Color.white).frame(width: 6, height: 6); Text("مباشر").font(.cairo(11, .bold)) }
-                    .foregroundStyle(Color.white).padding(.horizontal, 7).padding(.vertical, 2).background(DW.red, in: RoundedRectangle(cornerRadius: 6))
-                Text(cur.map { name($0.ch) } ?? "اختر قناة").font(.cairo(15, .heavy)).foregroundStyle(Color.white).lineLimit(1)
+                    .foregroundStyle(DW.tx).padding(.horizontal, 7).padding(.vertical, 2).background(DW.red, in: RoundedRectangle(cornerRadius: 6))
+                Text(cur.map { name($0.ch) } ?? "اختر قناة").font(.cairo(15, .heavy)).foregroundStyle(DW.tx).lineLimit(1)
                 if eng.onBackup && eng.ready {
                     Text("احتياط").font(.cairo(10.5, .bold)).foregroundStyle(DW.am).padding(.horizontal, 6).padding(.vertical, 1)
                         .overlay(Capsule().stroke(DW.am.opacity(0.6)))
@@ -167,7 +167,7 @@ private struct SportsTV: View {
                 Button { step(-1) } label: { Image(systemName: "chevron.right").frame(width: 38, height: 38).background(DW.s2, in: Circle()) }
                 Button { step(1) } label: { Image(systemName: "chevron.left").frame(width: 38, height: 38).background(DW.s2, in: Circle()) }
             }
-            .foregroundStyle(Color.white).buttonStyle(.plain)
+            .foregroundStyle(DW.tx).buttonStyle(.plain)
             .padding(.horizontal, 14).padding(.vertical, 8).background(DW.s1)
 
             ScrollView {
@@ -208,7 +208,7 @@ private struct SportsTV: View {
                 .aspectRatio(16/9, contentMode: .fit)
                 .overlay(alignment: .topLeading) {
                     HStack(spacing: 4) { Circle().fill(Color.white).frame(width: 5, height: 5); Text(on ? "يعرض الآن" : "مباشر").font(.cairo(10, .bold)) }
-                        .foregroundStyle(Color.white).padding(.horizontal, 6).padding(.vertical, 1)
+                        .foregroundStyle(DW.tx).padding(.horizontal, 6).padding(.vertical, 1)
                         .background(on ? DW.am : DW.red, in: RoundedRectangle(cornerRadius: 5)).padding(6)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -259,7 +259,7 @@ private struct LiveTV: View {
                 PlayerBox(player: eng.player)
                 if eng.failed {
                     VStack(spacing: 10) {
-                        Text("هذي القناة ما تشتغل هسه").font(.cairo(15, .bold)).foregroundStyle(.white)
+                        Text("هذي القناة ما تشتغل هسه").font(.cairo(15, .bold)).foregroundStyle(DW.tx)
                         HStack(spacing: 8) {
                             ChipView(title: "إعادة المحاولة", on: false) { if let c = cur { eng.play(c) } }
                             ChipView(title: "القناة التالية", on: true) { step(1) }
@@ -277,13 +277,13 @@ private struct LiveTV: View {
             // شريط القناة الحاليّة
             HStack(spacing: 10) {
                 HStack(spacing: 4) { Circle().fill(.white).frame(width: 6, height: 6); Text("مباشر").font(.cairo(11, .bold)) }
-                    .foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(DW.red, in: RoundedRectangle(cornerRadius: 6))
-                Text(cur.map(name) ?? "اختر قناة").font(.cairo(15, .heavy)).foregroundStyle(.white).lineLimit(1)
+                    .foregroundStyle(DW.tx).padding(.horizontal, 7).padding(.vertical, 2).background(DW.red, in: RoundedRectangle(cornerRadius: 6))
+                Text(cur.map(name) ?? "اختر قناة").font(.cairo(15, .heavy)).foregroundStyle(DW.tx).lineLimit(1)
                 Spacer(minLength: 0)
                 Button { step(-1) } label: { Image(systemName: "chevron.right").frame(width: 38, height: 38).background(DW.s2, in: Circle()) }
                 Button { step(1) } label: { Image(systemName: "chevron.left").frame(width: 38, height: 38).background(DW.s2, in: Circle()) }
             }
-            .foregroundStyle(.white).buttonStyle(.plain)
+            .foregroundStyle(DW.tx).buttonStyle(.plain)
             .padding(.horizontal, 14).padding(.vertical, 8).background(DW.s1)
 
             guide
@@ -330,7 +330,7 @@ private struct LiveTV: View {
                     }.padding(.horizontal, 16)
                 }.padding(.top, 12)
                 TextField("", text: $q, prompt: Text("دوّر على قناة… (MBC، بي إن، الجزيرة)").foregroundColor(DW.tx3))
-                    .font(.cairo(14)).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 11)
+                    .font(.cairo(14)).foregroundStyle(DW.tx).padding(.horizontal, 14).padding(.vertical, 11)
                     .background(DW.s2, in: RoundedRectangle(cornerRadius: 12)).padding(.horizontal, 16).padding(.vertical, 10)
                     .autocorrectionDisabled()
 
@@ -386,7 +386,7 @@ private struct LiveTV: View {
                     .overlay(Img(url: Api.snap(c.id)))
                     .overlay(alignment: .topLeading) {
                         HStack(spacing: 4) { Circle().fill(.white).frame(width: 5, height: 5); Text("مباشر").font(.cairo(10, .bold)) }
-                            .foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 1).background(DW.red, in: RoundedRectangle(cornerRadius: 5)).padding(6)
+                            .foregroundStyle(DW.tx).padding(.horizontal, 6).padding(.vertical, 1).background(DW.red, in: RoundedRectangle(cornerRadius: 5)).padding(6)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? DW.am : .clear, lineWidth: 2))
