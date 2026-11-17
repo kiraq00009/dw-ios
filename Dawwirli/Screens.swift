@@ -91,9 +91,10 @@ struct HeroView: View {
     /// نفس بنر الموقع الجديد: خلفيّة مغبّشة + بطاقة البوستر بالنصّ + شارة النوع والتقييم + عنوان كبير + «شاهد الآن» و«التفاصيل»
     private func card(_ it: Item) -> some View {
         ZStack(alignment: .top) {
-            Img(url: Api.img(it.backdrop.isEmpty ? it.poster : it.backdrop, "w780"))
-                .frame(maxWidth: .infinity).frame(height: 420).clipped()
-                .blur(radius: 18).opacity(0.55)
+            // الخلفيّة كطبقة بحجم الصفحة بالضبط (صورة fill لوحدها تكبّر العرض وتدفع النصّ برّا الشاشة)
+            Color.clear.frame(maxWidth: .infinity).frame(height: 420)
+                .overlay(Img(url: Api.img(it.backdrop.isEmpty ? it.poster : it.backdrop, "w780")).blur(radius: 18).opacity(0.55))
+                .clipped()
                 .overlay(LinearGradient(stops: [.init(color: DW.bg.opacity(0.2), location: 0), .init(color: DW.bg.opacity(0.75), location: 0.6), .init(color: DW.bg, location: 1)], startPoint: .top, endPoint: .bottom))
                 .allowsHitTesting(false)
             VStack(spacing: 12) {
