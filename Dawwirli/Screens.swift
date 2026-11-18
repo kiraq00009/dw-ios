@@ -8,6 +8,7 @@ struct HomeView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if !h.hero.isEmpty { HeroView(list: h.hero) }
+                    NightBanner()
                     let cont = store.continueList
                     if !cont.isEmpty {
                         SectionHeader(title: "أكمل المشاهدة", count: cont.count)
