@@ -200,7 +200,7 @@ private struct SportsTV: View {
         }
         .onDisappear { eng.stop() }
         .sheet(isPresented: $showAcc) { NavigationStack { AccountView() }.environmentObject(store) }
-        .onChange(of: acc.token) { _ in if acc.signedIn, let c = cur { showAcc = false; eng.play(c) } }
+        .onChange(of: acc.token) { _ in if acc.signedIn, let c = cur { showAcc = false; play(c) } }
         .onChange(of: active) { a in
             if a, let c = cur { play(c) } else if !a { eng.stop() }
         }
