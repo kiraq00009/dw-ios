@@ -51,6 +51,8 @@ private final class LiveEngine: ObservableObject {
     @Published var ready = false
     /// صرنا على قناة الاحتياط (الأصليّة ما اشتغلت)
     @Published var onBackup = false
+    /// البثّ يحتاج حساب: ماكو تسجيل دخول ⇒ نعرض زرّ الدخول بدل المشغّل
+    @Published var needLogin = false
     private var obs: NSKeyValueObservation?
     private var gen = 0
     private var attempt = 0
@@ -58,6 +60,8 @@ private final class LiveEngine: ObservableObject {
     func play(_ ch: Channel, backup: String? = nil) {
         gen += 1
         failed = false; ready = false; onBackup = false
+        needLogin = !Account.shared.signedIn
+        if needLogin { player.pause(); player.replaceCurrentItem(with: nil); return }
         // بدونها الصوت ينكتم إذا زرّ الصامت مفعّل بالآيفون
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -75,7 +79,7 @@ private final class LiveEngine: ObservableObject {
                 else { self.failed = true; self.player.pause() }
             }
         }
-        guard let u = URL(string: Cfg.base + "/hls?stream_id=" + Api.enc(id)) else { return }
+        guard let u = Account.shared.liveURL(id) else { needLogin = true; return }
         let item = AVPlayerItem(url: u)
         obs = item.observe(\.status) { [weak self] it, _ in
             Task { @MainActor in
@@ -112,6 +116,9 @@ private struct SportsTV: View {
     let list: [TVChannel]
     let active: Bool
     @StateObject private var eng = LiveEngine()
+    @ObservedObject private var acc = Account.shared
+    @EnvironmentObject private var store: Store
+    @State private var showAcc = false
     @Environment(\.scenePhase) private var phase
     @AppStorage("dw_tv_last") private var lastId = ""
     @State private var cur: TVChannel? = nil
@@ -137,7 +144,13 @@ private struct SportsTV: View {
             ZStack {
                 Color.black
                 PlayerBox(player: eng.player)
-                if eng.failed {
+                if eng.needLogin {
+                    VStack(spacing: 10) {
+                        Text("البثّ المباشر للمسجّلين بدورلي").font(.cairo(15, .bold)).foregroundStyle(DW.tx)
+                        Text("سجّل دخولك أو سوّي حساب مجّاني بثواني").font(.cairo(12)).foregroundStyle(DW.tx2)
+                        ChipView(title: "سجّل دخول أو سوّي حساب", on: true) { showAcc = true }
+                    }.padding().background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+                } else if eng.failed {
                     VStack(spacing: 10) {
                         Text("هذي القناة ما تشتغل هسه").font(.cairo(15, .bold)).foregroundStyle(DW.tx)
                         HStack(spacing: 8) {
@@ -186,6 +199,8 @@ private struct SportsTV: View {
             if active, let c = cur { play(c) }
         }
         .onDisappear { eng.stop() }
+        .sheet(isPresented: $showAcc) { NavigationStack { AccountView() }.environmentObject(store) }
+        .onChange(of: acc.token) { _ in if acc.signedIn, let c = cur { showAcc = false; eng.play(c) } }
         .onChange(of: active) { a in
             if a, let c = cur { play(c) } else if !a { eng.stop() }
         }
@@ -223,6 +238,9 @@ private struct LiveTV: View {
     let d: LiveData
     let active: Bool
     @StateObject private var eng = LiveEngine()
+    @ObservedObject private var acc = Account.shared
+    @EnvironmentObject private var store: Store
+    @State private var showAcc = false
     @Environment(\.scenePhase) private var phase
     @AppStorage("dw_live_last") private var lastRaw = ""
     @State private var cur: Channel? = nil
@@ -257,7 +275,13 @@ private struct LiveTV: View {
             ZStack {
                 Color.black
                 PlayerBox(player: eng.player)
-                if eng.failed {
+                if eng.needLogin {
+                    VStack(spacing: 10) {
+                        Text("البثّ المباشر للمسجّلين بدورلي").font(.cairo(15, .bold)).foregroundStyle(DW.tx)
+                        Text("سجّل دخولك أو سوّي حساب مجّاني بثواني").font(.cairo(12)).foregroundStyle(DW.tx2)
+                        ChipView(title: "سجّل دخول أو سوّي حساب", on: true) { showAcc = true }
+                    }.padding().background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+                } else if eng.failed {
                     VStack(spacing: 10) {
                         Text("هذي القناة ما تشتغل هسه").font(.cairo(15, .bold)).foregroundStyle(DW.tx)
                         HStack(spacing: 8) {
@@ -303,6 +327,8 @@ private struct LiveTV: View {
         }
         .onDisappear { eng.stop() }
         // نطلع من تبويب المباشر ⇒ نوقف البثّ فورًا؛ نرجع ⇒ نكمّل نفس القناة
+        .sheet(isPresented: $showAcc) { NavigationStack { AccountView() }.environmentObject(store) }
+        .onChange(of: acc.token) { _ in if acc.signedIn, let c = cur { showAcc = false; eng.play(c) } }
         .onChange(of: active) { a in
             if a, let c = cur { eng.play(c) } else if !a { eng.stop() }
         }

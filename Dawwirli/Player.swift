@@ -138,7 +138,8 @@ final class PlayerVC: AVPlayerViewController {
     private func start() {
         gen += 1; let my = gen; attempts = 0; cues = []; subLabel.text = nil; subTracks = []; subSel = -1; subOff = 0; subHard = false
         if let ch = liveCh {
-            setSource(URL(string: Cfg.base + "/hls?stream_id=" + Api.enc(ch.id)), my: my, msg: "جارِ فتح القناة…")
+            if !Account.shared.signedIn { msgLabel.text = "البثّ المباشر للمسجّلين — سجّل دخولك من «حسابي»"; return }
+            setSource(Account.shared.liveURL(ch.id), my: my, msg: "جارِ فتح القناة…")
             return
         }
         guard let m = cur else { return }

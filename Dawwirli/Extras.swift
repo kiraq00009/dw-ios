@@ -11,6 +11,8 @@ final class Account: ObservableObject {
     @Published var token: String = UserDefaults.standard.string(forKey: "dw_acc_token") ?? ""
     @Published var lastSync: Date? = nil
     var signedIn: Bool { !token.isEmpty }
+    /// البثّ المباشر للمسجّلين فقط (السيرفر يطلب رمز الحساب ?t=) — nil إذا ماكو حساب
+    func liveURL(_ id: String) -> URL? { signedIn ? URL(string: Cfg.base + "/hls?stream_id=" + Api.enc(id) + "&t=" + Api.enc(token)) : nil }
 
     private func set(_ u: String, _ t: String) {
         user = u; token = t
