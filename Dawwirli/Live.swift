@@ -53,13 +53,21 @@ private final class LiveEngine: ObservableObject {
     @Published var onBackup = false
     /// البثّ يحتاج حساب: ماكو تسجيل دخول ⇒ نعرض زرّ الدخول بدل المشغّل
     @Published var needLogin = false
+    /// جودة البثّ: false = خفيف 480p (أثبت على النت الضعيف)
+    @Published var hd = UserDefaults.standard.bool(forKey: "dw_live_hd")
+    private var lowFail = false              // الخفيف ما اشتغل لهالقناة ⇒ العاديّ
+    private var lastCh: Channel?, lastBk: String?
+    func toggleHD() {
+        hd.toggle(); UserDefaults.standard.set(hd, forKey: "dw_live_hd")
+        if let c = lastCh { play(c, backup: lastBk) }
+    }
     private var obs: NSKeyValueObservation?
     private var gen = 0
     private var attempt = 0
 
     func play(_ ch: Channel, backup: String? = nil) {
         gen += 1
-        failed = false; ready = false; onBackup = false
+        failed = false; ready = false; onBackup = false; lowFail = false; lastCh = ch; lastBk = backup
         needLogin = !Account.shared.signedIn
         if needLogin { player.pause(); player.replaceCurrentItem(with: nil); return }
         // بدونها الصوت ينكتم إذا زرّ الصامت مفعّل بالآيفون
@@ -72,20 +80,22 @@ private final class LiveEngine: ObservableObject {
     private func open(_ id: String, my: Int, backup: String?) {
         attempt += 1; let a = attempt
         // قناة عالقة بلا خطأ (المزوّد ما يردّ) ⇒ ننتقل للاحتياط بعد ١٢ث، وبلا احتياط نعرض «ما تشتغل» بعد ٢٥ث
-        DispatchQueue.main.asyncAfter(deadline: .now() + (backup == nil ? 25 : 12)) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (!hd && !lowFail ? 9 : (backup == nil ? 25 : 12))) { [weak self] in
             Task { @MainActor in
                 guard let self, my == self.gen, a == self.attempt, !self.ready else { return }
+                if !self.hd && !self.lowFail { self.lowFail = true; self.open(id, my: my, backup: backup); return }
                 if let b = backup { self.onBackup = true; self.open(b, my: my, backup: nil) }
                 else { self.failed = true; self.player.pause() }
             }
         }
-        guard let u = Account.shared.liveURL(id) else { needLogin = true; return }
+        guard let u = Account.shared.liveURL(id, hd: hd || lowFail) else { needLogin = true; return }
         let item = AVPlayerItem(url: u)
         obs = item.observe(\.status) { [weak self] it, _ in
             Task { @MainActor in
                 guard let self, my == self.gen, a == self.attempt else { return }
                 if it.status == .readyToPlay { self.ready = true; self.player.play() }
                 else if it.status == .failed {
+                    if !self.hd && !self.lowFail { self.lowFail = true; self.open(id, my: my, backup: backup); return }
                     if let b = backup { self.onBackup = true; self.open(b, my: my, backup: nil) } else { self.failed = true }
                 }
             }
@@ -177,6 +187,10 @@ private struct SportsTV: View {
                         .overlay(Capsule().stroke(DW.am.opacity(0.6)))
                 }
                 Spacer(minLength: 0)
+                Button { eng.toggleHD() } label: {
+                    Text(eng.hd ? "HD" : "480p").font(.cairo(12.5, .heavy)).foregroundStyle(eng.hd ? DW.bg : DW.tx)
+                        .padding(.horizontal, 9).frame(height: 30).background(eng.hd ? DW.am : DW.s2, in: Capsule())
+                }
                 Button { step(-1) } label: { Image(systemName: "chevron.right").frame(width: 38, height: 38).background(DW.s2, in: Circle()) }
                 Button { step(1) } label: { Image(systemName: "chevron.left").frame(width: 38, height: 38).background(DW.s2, in: Circle()) }
             }
@@ -304,6 +318,10 @@ private struct LiveTV: View {
                     .foregroundStyle(DW.tx).padding(.horizontal, 7).padding(.vertical, 2).background(DW.red, in: RoundedRectangle(cornerRadius: 6))
                 Text(cur.map(name) ?? "اختر قناة").font(.cairo(15, .heavy)).foregroundStyle(DW.tx).lineLimit(1)
                 Spacer(minLength: 0)
+                Button { eng.toggleHD() } label: {
+                    Text(eng.hd ? "HD" : "480p").font(.cairo(12.5, .heavy)).foregroundStyle(eng.hd ? DW.bg : DW.tx)
+                        .padding(.horizontal, 9).frame(height: 30).background(eng.hd ? DW.am : DW.s2, in: Capsule())
+                }
                 Button { step(-1) } label: { Image(systemName: "chevron.right").frame(width: 38, height: 38).background(DW.s2, in: Circle()) }
                 Button { step(1) } label: { Image(systemName: "chevron.left").frame(width: 38, height: 38).background(DW.s2, in: Circle()) }
             }

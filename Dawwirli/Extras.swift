@@ -12,7 +12,11 @@ final class Account: ObservableObject {
     @Published var lastSync: Date? = nil
     var signedIn: Bool { !token.isEmpty }
     /// البثّ المباشر للمسجّلين فقط (السيرفر يطلب رمز الحساب ?t=) — nil إذا ماكو حساب
-    func liveURL(_ id: String) -> URL? { signedIn ? URL(string: Cfg.base + "/hls?stream_id=" + Api.enc(id) + "&t=" + Api.enc(token)) : nil }
+    /// 2026-11-25 مثل الموقع: الخفيف 480p (/hls480) افتراضيّ، وHD بالزرّ (dw_live_hd)
+    func liveURL(_ id: String, hd: Bool? = nil) -> URL? {
+        let h = hd ?? UserDefaults.standard.bool(forKey: "dw_live_hd")
+        return signedIn ? URL(string: Cfg.base + (h ? "/hls" : "/hls480") + "?stream_id=" + Api.enc(id) + "&t=" + Api.enc(token)) : nil
+    }
 
     private func set(_ u: String, _ t: String) {
         user = u; token = t

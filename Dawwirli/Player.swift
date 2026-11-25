@@ -66,6 +66,7 @@ final class PlayerVC: AVPlayerViewController {
     private var subLoading = false
     private var subOff = 0.0
     private var gen = 0, attempts = 0, lastSave = 0.0
+    private var tsTried = false
     /// المصدر الحاليّ جاي من طريق محفوظ (بلا فحص) — إذا فشل نرجع للفحوص
     private var routed = false
 
@@ -136,7 +137,7 @@ final class PlayerVC: AVPlayerViewController {
     private var cur: Media? { queue.indices.contains(index) ? queue[index] : nil }
 
     private func start() {
-        gen += 1; let my = gen; attempts = 0; cues = []; subLabel.text = nil; subTracks = []; subSel = -1; subOff = 0; subHard = false
+        gen += 1; let my = gen; attempts = 0; tsTried = false; cues = []; subLabel.text = nil; subTracks = []; subSel = -1; subOff = 0; subHard = false
         if let ch = liveCh {
             if !Account.shared.signedIn { msgLabel.text = "البثّ المباشر للمسجّلين — سجّل دخولك من «حسابي»"; return }
             setSource(Account.shared.liveURL(ch.id), my: my, msg: "جارِ فتح القناة…")
@@ -229,6 +230,21 @@ final class PlayerVC: AVPlayerViewController {
         attempts += 1
         if routed, let m = cur { routed = false; Route.clear("\(m.kind)_\(m.id)_\(m.ext.lowercased())"); self.start(); return }
         if url.isFileURL { msgLabel.text = "الملفّ المنزَّل ما يشتغل 😕\nامسحه من «تنزيلاتي» ونزّله من جديد"; return }
+        // البثّ الخفيف 480p ما اشتغل ⇒ نفس القناة بالجودة العاديّة فورًا
+        if liveCh != nil, url.path == "/hls480", let u2 = URL(string: url.absoluteString.replacingOccurrences(of: "/hls480?", with: "/hls?")) {
+            setSource(u2, my: my, msg: "جارِ فتح القناة…"); return
+        }
+        // 2026-11-25: المزوّد يرسل بعض الـmp4 بثًّا (TS) ⇒ /vod يردّ 415 needs_convert ⇒ تحويل السيرفر المشترك /hlsvod
+        if liveCh == nil, url.path == "/vod", !tsTried, let m = cur {
+            tsTried = true
+            Task { @MainActor in
+                let c = await Self.code(url.absoluteString, range: "bytes=0-1023", timeout: 15)
+                guard my == self.gen else { return }
+                if c == 415 { self.setSource(URL(string: Cfg.base + "/hlsvod/\(m.kind)_\(m.id)_\(m.ext.lowercased())/master.m3u8"), my: my, start: start, msg: "نجهّز العمل — لحظات…") }
+                else { self.retry(url, my: my, start: start) }
+            }
+            return
+        }
         if attempts > 30 { msgLabel.text = "تعذّر التشغيل 😕\nارجع وجرّب بعد شوي"; return }
         // /vod و/vodx يفشلون بس إذا الخطّ مشغول (٥٠٣ بعد ٢٥ث انتظار) — نكول هذا بصراحة؛ /hlsvod = تحويل أوّل مرّة
         let busy = !url.path.hasPrefix("/hlsvod")
