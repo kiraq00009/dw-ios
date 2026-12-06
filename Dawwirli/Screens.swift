@@ -33,9 +33,10 @@ struct HomeView: View {
                         }
                     }
                     if !store.fav.isEmpty { ItemRowView(title: "قائمتي", items: Array(store.fav.prefix(20)), allDest: .mine) }
-                    ForEach(h.rows) { r in
+                    ForEach(Array(h.rows.enumerated()), id: \.element.id) { i, r in
                         if !r.cats.isEmpty { CatRowView(title: r.title, cats: r.cats) }
                         else { ItemRowView(title: r.title, items: r.items, allDest: r.all.isEmpty ? nil : .grid(id: r.all, kind: r.allKind, label: r.title), count: r.total > 0 ? r.total : nil) }
+                        if i == 1 { AdBox(slot: "dw_home") }   // 1.12 إعلان بعد الصفّ الثاني (يختفي لبلس)
                     }
                     Spacer(minLength: 24)
                 }

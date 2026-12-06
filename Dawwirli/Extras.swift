@@ -10,7 +10,14 @@ final class Account: ObservableObject {
     @Published var user: String = UserDefaults.standard.string(forKey: "dw_acc_user") ?? ""
     @Published var token: String = UserDefaults.standard.string(forKey: "dw_acc_token") ?? ""
     @Published var lastSync: Date? = nil
+    /// 1.12: نهاية اشتراك «دورلي بلس» (ثواني) — بلس يشيل الإعلانات
+    @Published var plusUntil: Double = UserDefaults.standard.double(forKey: "dw_acc_plus")
     var signedIn: Bool { !token.isEmpty }
+    var plusOn: Bool { signedIn && plusUntil > Date().timeIntervalSince1970 }
+    private func setPlus(_ d: J) {
+        let ms = ((d["plus"] as? J)?["until"] as? NSNumber)?.doubleValue ?? 0
+        plusUntil = ms / 1000; UserDefaults.standard.set(plusUntil, forKey: "dw_acc_plus")
+    }
     /// البثّ المباشر للمسجّلين فقط (السيرفر يطلب رمز الحساب ?t=) — nil إذا ماكو حساب
     /// 2026-11-25 مثل الموقع: الخفيف 480p (/hls480) افتراضيّ، وHD بالزرّ (dw_live_hd)
     func liveURL(_ id: String, hd: Bool? = nil) -> URL? {
@@ -28,9 +35,17 @@ final class Account: ObservableObject {
         case "short_name": return "الاسم قصير — ٣ أحرف على الأقلّ."
         case "taken": return "هذا الاسم محجوز، جرّب غيره."
         case "device_limit": return "وصلت الحدّ الأعلى للحسابات من هذا الجهاز."
-        case "bad_login": return "الاسم أو الكود غلط."
-        case "too_many": return "محاولات هواية — انتظر ربع ساعة وجرّب."
+        case "bad_login": return "الاسم أو كلمة المرور غلط."
+        case "too_many": return "محاولات هواية — انتظر شوي وجرّب."
         case "banned": return "هذا الحساب موقوف."
+        case "bad_email": return "الإيميل مو صحيح، تأكّد منه."
+        case "email_taken": return "هذا الإيميل مسجّل بحساب ثاني. ادخل بيه أو استعمل «نسيت كلمة المرور»."
+        case "weak_pw": return "كلمة المرور قصيرة أو مشهورة كلّش — ٦ حروف أو أرقام على الأقلّ."
+        case "bad_code": return "الرمز غلط، تأكّد منه."
+        case "expired": return "الرمز انتهى، اطلب رمز جديد."
+        case "no_email": return "ماكو حساب بهذا الإيميل."
+        case "wait": return "انتظر دقيقة قبل ما تطلب رمز جديد."
+        case "mail_off", "mail_fail": return "ما كدرنا نبعث الإيميل هسّه، جرّب بعد شوي."
         default: return "تعذّر الاتّصال بالسيرفر — جرّب مرّة ثانية."
         }
     }
@@ -62,6 +77,7 @@ final class Account: ObservableObject {
         return m
     }
     private func apply(_ d: J) {
+        setPlus(d)
         if let f = d["favs"] as? J {
             let items = f.values.compactMap { $0 as? J }.filter { let k = Api.str($0, "kind"); return k == "movie" || k == "series" }.map(Api.item)
             Store.shared.mergeFavs(items)
@@ -80,21 +96,43 @@ final class Account: ObservableObject {
         }
     }
 
-    /// إنشاء حساب — يرجّع الكود السرّيّ (ينعرض مرّة وحدة) أو نصّ الخطأ
-    func signup(_ name: String) async -> (code: String?, err: String?) {
-        let (st, d) = await call("/api/acc/signup", ["user": name, "device": Api.dev, "favs": favsMap(), "resume": resumeMap()])
-        guard st == 200, (d["ok"] as? Bool) == true else { return (nil, Account.errText(Api.str(d, "error"))) }
-        set(Api.str(d, "user"), Api.str(d, "token")); lastSync = Date()
-        return (Api.str(d, "code"), nil)
-    }
-    func login(_ name: String, _ code: String) async -> String? {
-        let (st, d) = await call("/api/acc/login", ["user": name, "code": code, "device": Api.dev, "favs": favsMap(), "resume": resumeMap()])
-        guard st == 200, (d["ok"] as? Bool) == true else { return Account.errText(Api.str(d, "error")) }
+    // 1.12 (2026-12-07): التسجيل القديم (اسم + كود) انسدّ بالسيرفر ⇒ مثل الموقع: إيميل + كلمة مرور + رمز للإيميل
+    private func base() -> J { ["device": Api.dev, "brand": "dw"] }
+    private func done(_ st: Int, _ d: J) async -> String? {
+        guard st == 200, !Api.str(d, "token").isEmpty else { return Account.errText(Api.str(d, "error")) }
         set(Api.str(d, "user"), Api.str(d, "token")); apply(d); lastSync = Date()
+        await sync()      // يرفع قائمة الجهاز للحساب
         return nil
     }
+    /// دخول بالاسم أو الإيميل + كلمة المرور (الحسابات القديمة تدخل بكودها بخانة كلمة المرور)
+    func pwLogin(_ who: String, _ pw: String) async -> String? {
+        var b = base(); b["user"] = who; b["password"] = pw
+        let (st, d) = await call("/api/acc/pw/login", b); return await done(st, d)
+    }
+    /// يبعث رمز ٦ أرقام للإيميل — purpose: signup | login | reset
+    func sendCode(_ purpose: String, email: String, user: String = "", pw: String = "") async -> String? {
+        var b = base(); b["purpose"] = purpose; b["email"] = email
+        if purpose == "signup" { b["user"] = user; b["password"] = pw }
+        let (st, d) = await call("/api/acc/email/send", b)
+        return st == 200 && (d["ok"] as? Bool) == true ? nil : Account.errText(Api.str(d, "error"))
+    }
+    /// يرجّع (خطأ، أيّام الهديّة)
+    func signup(email: String, user: String, pw: String, code: String) async -> (String?, Int) {
+        var b = base(); b["email"] = email; b["user"] = user; b["password"] = pw; b["ecode"] = code
+        let (st, d) = await call("/api/acc/email/signup", b)
+        let trial = (d["trial"] as? NSNumber)?.intValue ?? 0
+        return (await done(st, d), trial)
+    }
+    func codeLogin(email: String, code: String) async -> String? {
+        var b = base(); b["email"] = email; b["ecode"] = code
+        let (st, d) = await call("/api/acc/email/login", b); return await done(st, d)
+    }
+    func reset(email: String, pw: String, code: String) async -> String? {
+        var b = base(); b["email"] = email; b["password"] = pw; b["ecode"] = code
+        let (st, d) = await call("/api/acc/pw/reset", b); return await done(st, d)
+    }
     func logout() async {
-        let t = token; set("", "")
+        let t = token; set("", ""); plusUntil = 0; UserDefaults.standard.set(0.0, forKey: "dw_acc_plus")
         _ = await call("/api/acc/logout", ["token": t])
     }
     /// مزامنة القائمة ومواضع الأفلام مع الحساب (الأحدث يفوز) — الجلسة المنتهية تطلّعك
@@ -109,45 +147,29 @@ final class Account: ObservableObject {
 struct AccountView: View {
     @StateObject private var acc = Account.shared
     @EnvironmentObject var store: Store
-    @State private var mode = 0          // 0 دخول · 1 حساب جديد
+    @State private var mode = 0          // 0 دخول · 1 حساب جديد · 2 دخول برمز · 3 نسيت كلمة المرور
+    @State private var step = 0          // 0 الخانات · 1 كتابة الرمز
     @State private var name = ""
+    @State private var email = ""
+    @State private var pw = ""
     @State private var code = ""
     @State private var err = ""
     @State private var busy = false
-    @State private var newCode = ""
-    @State private var copied = false
+    @State private var gift = 0
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                if !newCode.isEmpty { codeCard }
+                if gift > 0 && acc.signedIn {
+                    Text("🎁 انضافلك \(gift) أيّام دورلي بلس بلا إعلانات").font(.cairo(15, .heavy)).foregroundStyle(DW.tx)
+                        .padding(14).frame(maxWidth: .infinity).background(DW.am.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+                }
                 if acc.signedIn { signedIn } else { form }
             }.padding(16)
         }
         .background(DWBackground().ignoresSafeArea())
         .navigationTitle("حسابي").navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.immediately)
-    }
-
-    private var codeCard: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "key.fill").font(.system(size: 22)).foregroundStyle(DW.am)
-            Text("هذا كودك السرّيّ").font(.cairo(16, .heavy)).foregroundStyle(DW.tx)
-            Text(newCode).font(.system(size: 30, weight: .black, design: .monospaced)).foregroundStyle(DW.am).textSelection(.enabled)
-                .padding(.horizontal, 18).padding(.vertical, 8).background(DW.am.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-            Text("احفظه هسه — ما ينعرض مرّة ثانية. تدخل بيه من أيّ جهاز أو من الموقع.").font(.cairo(12.5)).foregroundStyle(DW.tx2).multilineTextAlignment(.center)
-            HStack(spacing: 10) {
-                Button { UIPasteboard.general.string = newCode; copied = true } label: {
-                    Label(copied ? "انّسخ ✓" : "نسخ الكود", systemImage: "doc.on.doc").font(.cairo(14, .bold)).foregroundStyle(DW.onAm)
-                        .padding(.horizontal, 18).frame(height: 44).background(DW.am, in: Capsule())
-                }.buttonStyle(.plain)
-                Button { newCode = "" } label: {
-                    Text("حفظته").font(.cairo(14, .bold)).foregroundStyle(DW.tx).padding(.horizontal, 18).frame(height: 44).overlay(Capsule().stroke(Color(white: 1, opacity: 0.25)))
-                }.buttonStyle(.plain)
-            }
-        }
-        .padding(18).frame(maxWidth: .infinity).background(DW.s1, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DW.am.opacity(0.5)))
     }
 
     private var signedIn: some View {
@@ -157,6 +179,8 @@ struct AccountView: View {
                 Text(acc.user).font(.cairo(22, .heavy)).foregroundStyle(DW.tx)
                 Text("قائمتك ومواضع أفلامك تنحفظ بحسابك وتنتقل بين أجهزتك والموقع").font(.cairo(12.5)).foregroundStyle(DW.tx3).multilineTextAlignment(.center)
             }.padding(.top, 8)
+            Text(acc.plusOn ? "⭐ دورلي بلس مفعّل — بلا إعلانات لحدّ " + Date(timeIntervalSince1970: acc.plusUntil).formatted(date: .numeric, time: .omitted) : "دورلي بلس غير مفعّل — بلس يشيل الإعلانات")
+                .font(.cairo(13, .bold)).foregroundStyle(acc.plusOn ? DW.green : DW.tx3).multilineTextAlignment(.center)
             HStack(spacing: 10) {
                 box("\(store.fav.count)", "بقائمتي"); box("\(store.resume.count)", "شاهدتها")
             }
@@ -173,32 +197,82 @@ struct AccountView: View {
         }
     }
 
+    private var canGo: Bool {
+        let n = name.trimmingCharacters(in: .whitespaces), e = email.trimmingCharacters(in: .whitespaces)
+        if busy { return false }
+        switch (mode, step) {
+        case (0, _): return n.count >= 3 && !pw.isEmpty
+        case (1, 0): return n.count >= 3 && e.contains("@") && pw.count >= 6
+        case (_, 0): return e.count >= 3
+        case (3, _): return code.count == 6 && pw.count >= 6
+        default: return code.count == 6
+        }
+    }
+    private func go(_ m: Int) { mode = m; step = 0; err = ""; code = "" }
+
     private var form: some View {
         VStack(spacing: 14) {
-            Picker("", selection: $mode) { Text("تسجيل دخول").tag(0); Text("حساب جديد").tag(1) }.pickerStyle(.segmented)
-            Text(mode == 0 ? "ادخل باسمك والكود اللي انطاك ايّاه دورلي." : "اختار اسم بس — بلا إيميل ولا رقم. دورلي ينطيك كود سرّيّ تدخل بيه.")
-                .font(.cairo(13)).foregroundStyle(DW.tx2).multilineTextAlignment(.center)
-            field("اسم المستخدم", text: $name, mono: false)
-            if mode == 0 { field("الكود السرّيّ  (مثل ABCD-2345)", text: $code, mono: true) }
+            if mode <= 1 {
+                Picker("", selection: Binding(get: { mode }, set: { go($0) })) { Text("تسجيل دخول").tag(0); Text("حساب جديد").tag(1) }.pickerStyle(.segmented)
+                Text(mode == 0 ? "ادخل باسمك أو إيميلك وكلمة المرور — نفس حسابك بالموقع." : "سوّي حساب بالإيميل وخذ ٧ أيّام دورلي بلس هديّة بلا إعلانات.")
+                    .font(.cairo(13)).foregroundStyle(DW.tx2).multilineTextAlignment(.center)
+            } else {
+                Text(mode == 2 ? "ادخل برمز للإيميل" : "نسيت كلمة المرور").font(.cairo(17, .heavy)).foregroundStyle(DW.tx)
+            }
+            if mode == 0 {
+                field("الاسم أو الإيميل", text: $name, mono: false, kb: .emailAddress)
+                secure("كلمة المرور", $pw)
+            } else if step == 0 {
+                if mode == 1 { field("اسمك (يطلع للناس)", text: $name, mono: false) }
+                field(mode == 2 ? "الإيميل أو الاسم" : "الإيميل", text: $email, mono: false, kb: .emailAddress)
+                if mode == 1 { secure("كلمة المرور (٦ على الأقلّ)", $pw) }
+            } else {
+                Text("بعثنا رمز من ٦ أرقام لإيميلك. إذا ما لكيته شوف البريد غير المرغوب (Spam).").font(.cairo(13)).foregroundStyle(DW.tx2).multilineTextAlignment(.center)
+                field("الرمز", text: Binding(get: { code }, set: { code = String($0.filter(\.isNumber).prefix(6)) }), mono: true, kb: .numberPad)
+                if mode == 3 { secure("كلمة المرور الجديدة", $pw) }
+            }
             if !err.isEmpty { Text(err).font(.cairo(13, .bold)).foregroundStyle(DW.red).multilineTextAlignment(.center) }
             Button {
                 err = ""; busy = true
-                let n = name.trimmingCharacters(in: .whitespaces), c = code
+                let n = name.trimmingCharacters(in: .whitespaces), e = email.trimmingCharacters(in: .whitespaces)
                 Task {
-                    if mode == 0 { if let e = await acc.login(n, c) { err = e } }
-                    else { let r = await acc.signup(n); if let e = r.err { err = e } else { newCode = r.code ?? ""; copied = false } }
+                    if mode == 0 { if let x = await acc.pwLogin(n, pw) { err = x } }
+                    else if step == 0 {
+                        if let x = await acc.sendCode(mode == 1 ? "signup" : mode == 2 ? "login" : "reset", email: e, user: n, pw: pw) { err = x } else { step = 1 }
+                    } else if mode == 1 { let r = await acc.signup(email: e, user: n, pw: pw, code: code); if let x = r.0 { err = x } else { gift = r.1 } }
+                    else if mode == 2 { if let x = await acc.codeLogin(email: e, code: code) { err = x } }
+                    else { if let x = await acc.reset(email: e, pw: pw, code: code) { err = x } }
                     busy = false
                 }
             } label: {
-                HStack(spacing: 8) { if busy { ProgressView().tint(DW.onAm) }; Text(mode == 0 ? "دخول" : "سوّي الحساب").font(.cairo(15.5, .heavy)) }
+                HStack(spacing: 8) { if busy { ProgressView().tint(DW.onAm) }
+                    Text(mode == 0 ? "دخول" : step == 0 ? "ابعث الرمز" : mode == 1 ? "سوّي الحساب" : mode == 3 ? "غيّر كلمة المرور وادخل" : "دخول").font(.cairo(15.5, .heavy)) }
                     .foregroundStyle(DW.onAm).frame(maxWidth: .infinity).frame(height: 50).background(DW.am, in: Capsule())
-            }.buttonStyle(.plain).disabled(busy || name.trimmingCharacters(in: .whitespaces).count < 3 || (mode == 0 && code.count < 8))
+            }.buttonStyle(.plain).disabled(!canGo)
+            HStack {
+                if mode == 0 {
+                    link("نسيت كلمة المرور؟") { email = name.contains("@") ? name : ""; go(3) }
+                    Spacer()
+                    link("ادخل برمز للإيميل") { email = name; go(2) }
+                } else if mode >= 2 { link("رجوع") { go(0) } }
+                else if step == 1 { link("غيّر الإيميل") { step = 0; code = "" } }
+            }
             Text("الحساب اختياريّ — التطبيق يشتغل كامل بدونه.").font(.cairo(11.5)).foregroundStyle(DW.tx3)
         }
     }
+    private func link(_ t: String, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) { Text(t).font(.cairo(13)).underline().foregroundStyle(DW.tx2) }.buttonStyle(.plain).disabled(busy)
+    }
+    private func secure(_ ph: String, _ text: Binding<String>) -> some View {
+        SecureField("", text: text, prompt: Text(ph).foregroundColor(DW.tx3))
+            .font(.cairo(16, .bold)).foregroundStyle(DW.tx).multilineTextAlignment(.center)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .padding(.vertical, 13).padding(.horizontal, 14).background(DW.s2, in: RoundedRectangle(cornerRadius: 14))
+    }
 
-    private func field(_ ph: String, text: Binding<String>, mono: Bool) -> some View {
+    private func field(_ ph: String, text: Binding<String>, mono: Bool, kb: UIKeyboardType = .default) -> some View {
         TextField("", text: text, prompt: Text(ph).foregroundColor(DW.tx3))
+            .keyboardType(kb)
             .font(mono ? .system(size: 17, weight: .bold, design: .monospaced) : .cairo(16, .bold))
             .foregroundStyle(DW.tx).multilineTextAlignment(.center)
             .textInputAutocapitalization(mono ? .characters : .never).autocorrectionDisabled()
