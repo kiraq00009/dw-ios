@@ -1073,9 +1073,10 @@ struct FrInboxView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("تراسل أصدقاءك وترسلون أفلام لبعض.").font(.cairo(13)).foregroundStyle(DW.tx2)
+                Text("كلّ محادثاتك بمكان واحد.").font(.cairo(13)).foregroundStyle(DW.tx2)
+                NavigationLink(value: Dest.bot) { FrBotLine() }.buttonStyle(.plain)
                 if !acc.signedIn {
-                    FrGuest()
+                    FrGuest(text: "ادخل لحسابك، ضيف أصدقاءك، وترسلون أفلام ودعوات مشاهدة لبعض.")
                 } else if !loaded {
                     ProgressView().tint(DW.am).frame(maxWidth: .infinity).padding(.top, 60)
                 } else if rows.isEmpty {
@@ -1105,6 +1106,27 @@ struct FrInboxView: View {
         let (s, j) = await Fr.call("inbox")
         if s == 200 { rows = Fr.parseInbox(j) }
         loaded = true
+    }
+}
+
+/// «مساعد دورلي» مثبّت أوّل الصندوق (نفس الموقع): يفتح المساعد الموجود
+struct FrBotLine: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sparkles").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(LinearGradient(colors: [DW.am, Color(red: 0.48, green: 0.11, blue: 0.19)], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text("مساعد دورلي").font(.cairo(15, .bold)).foregroundStyle(DW.tx).lineLimit(1)
+                Text("يرشّحلك، يحلّ المشاكل، ويوصلك بالدعم").font(.cairo(12.5)).foregroundStyle(DW.tx3).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text("مثبّت").font(.cairo(11.5)).foregroundStyle(DW.tx3)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .background(LinearGradient(colors: [DW.am.opacity(0.16), DW.s1], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(DW.am.opacity(0.25)))
+        .contentShape(Rectangle())
     }
 }
 

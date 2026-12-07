@@ -56,7 +56,7 @@ struct HomeView: View {
                 HStack(spacing: 8) {
                     FrHomeButton()
                     NavigationLink(value: Dest.downloads) { Image(systemName: "arrow.down.circle.fill").font(.system(size: 17)).foregroundStyle(DW.tx).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
-                    NavigationLink(value: Dest.bot) { Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(DW.am).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
+                    NavigationLink(value: Dest.frInbox) { Image(systemName: "bubble.left.and.bubble.right.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(DW.am).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
                     NavigationLink(value: Dest.profile) { Image(systemName: "person.crop.circle.fill").font(.system(size: 18)).foregroundStyle(DW.tx).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
                 }
             }
