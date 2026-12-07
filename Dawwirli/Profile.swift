@@ -61,6 +61,7 @@ struct ProfileView: View {
                 group {
                     row("person.badge.key.fill", acc.signedIn ? "حسابي: \(acc.user)" : "تسجيل دخول / حساب جديد",
                         acc.signedIn ? "قائمتك تتزامن بين أجهزتك والموقع" : "احفظ قائمتك وكمّل من أيّ جهاز — نفس حساب الموقع", DW.green, dest: .account)
+                    row("person.2.fill", "أصدقائي", acc.signedIn ? "شوف شنو يتفرّجون أصدقاؤك وراسلهم" : "ادخل لحسابك حتى تضيف أصدقاء", Color(red: 0.95, green: 0.55, blue: 0.25), dest: .friends)
                     row("arrow.down.circle.fill", "تنزيلاتي", dl.done.isEmpty ? "نزّل وشوف بلا نت" : "\(dl.done.count) عمل على جهازك", Color(red: 0.25, green: 0.55, blue: 1), dest: .downloads)
                 }
                 group {

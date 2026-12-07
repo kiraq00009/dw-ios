@@ -141,7 +141,9 @@ struct FloatingTabBar: View {
 }
 
 /// وجهات التنقّل
-enum Dest: Hashable { case item(Item), grid(id: String, kind: String, label: String), mine, profile, chat, bot, resume, settings, account, downloads, browse(grp: String, label: String) }
+enum Dest: Hashable { case item(Item), grid(id: String, kind: String, label: String), mine, profile, chat, bot, resume, settings, account, downloads, browse(grp: String, label: String)
+    // 1.13 الأصدقاء
+    case friends, frInbox, frThread(user: String, name: String), frList(id: Int) }
 
 extension View {
     /// نخفي شريط التبويب الأصليّ (عندنا شريط عائم) ونترك له مكان تحت المحتوى
@@ -166,6 +168,10 @@ extension View {
             case .account: AccountView()
             case .downloads: DownloadsView()
             case .browse(let g, let l): BrowseView(grp: g, label: l)
+            case .friends: FrFriendsView()
+            case .frInbox: FrInboxView()
+            case .frThread(let u, let n): FrThreadView(user: u, name: n)
+            case .frList(let id): FrListView(id: id)
             }
         }
     }

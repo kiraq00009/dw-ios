@@ -307,6 +307,8 @@ final class PlayerVC: AVPlayerViewController {
         if ended { t = d }
         if t < 5 && !force { return }
         Store.shared.save(ResumeRec(kind: m.kind, id: m.id, ext: m.ext, t: t, d: d, at: Date().timeIntervalSince1970, card: m.card, label: m.label))
+        // 1.13: نبلّغ أصدقائي «يتفرّج/خلّصه» (مرّة كلّ ٩٠ث، بلا انتظار)
+        Fr.report(m, t: t, d: d, ended: ended, last: index + 1 >= queue.count)
     }
 
     /// الترجمة العربيّة (نفس مصدر الموقع) — نرسمها بنفسنا بخطّ كبير

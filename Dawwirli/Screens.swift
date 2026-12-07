@@ -3,12 +3,14 @@ import SwiftUI
 // MARK: الرئيسيّة
 struct HomeView: View {
     @EnvironmentObject var store: Store
+    @StateObject private var acc = Account.shared
     var body: some View {
         Loader(load: { try await Api.home() }, stale: { Api.homeStale() }, reload: { try await Api.home(fresh: true) }) { h in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if !h.hero.isEmpty { HeroView(list: h.hero) }
                     NightBanner()
+                    FrHomeRows()      // 1.13 الأصدقاء (ما يطلع شي إذا ماكو أصدقاء)
                     let cont = store.continueList
                     if !cont.isEmpty {
                         SectionHeader(title: "أكمل المشاهدة", count: cont.count)
@@ -52,6 +54,7 @@ struct HomeView: View {
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 HStack(spacing: 8) {
+                    FrHomeButton()
                     NavigationLink(value: Dest.downloads) { Image(systemName: "arrow.down.circle.fill").font(.system(size: 17)).foregroundStyle(DW.tx).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
                     NavigationLink(value: Dest.bot) { Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(DW.am).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
                     NavigationLink(value: Dest.profile) { Image(systemName: "person.crop.circle.fill").font(.system(size: 18)).foregroundStyle(DW.tx).frame(width: 36, height: 36).background(.ultraThinMaterial, in: Circle()) }
@@ -59,6 +62,7 @@ struct HomeView: View {
             }
         }
         .dwDestinations()
+        .task(id: acc.token) { await FrHub.shared.loadFeed() }   // خلاصة الأصدقاء لمّا تنفتح الرئيسيّة (كاش ٦٠ث)
     }
 }
 

@@ -56,6 +56,7 @@ struct DetailsView: View {
                 .padding(.horizontal, 16).padding(.top, 18)
 
                 if let s = series, !s.seasons.isEmpty { episodes(s) }
+                FrTitleBlock(item: item).padding(.horizontal, 16).padding(.top, 20)   // 1.13 الأصدقاء
                 AdBox(slot: "dw_detail")   // 1.12 إعلان (يختفي لبلس)
                 if similar.count >= 3 { ItemRowView(title: "أعمال مشابهة", items: similar) }
                 Spacer(minLength: 30)
