@@ -8,6 +8,8 @@ import SwiftUI
 struct FrUser: Hashable, Identifiable {
     var u: String
     var n: String
+    /// 1.14: مسار الصورة /api/fr/img/… (فاضي ⇒ دائرة الحرف)
+    var av: String = ""
     var id: String { u }
     var shown: String { n.isEmpty ? u : n }
     var initial: String {
@@ -34,6 +36,9 @@ struct FrState {
     var inc: [FrPerson] = []
     var out: [FrPerson] = []
     var blocked: [FrPerson] = []
+    /// 1.14: غلافي + الكتم (ms، 0 = مو مكتوم)
+    var cv = ""
+    var muted: Double = 0
 }
 /// عمل (فيلم/مسلسل) مثل ما يرسله السيرفر: kind · id · name · poster
 struct FrCard: Hashable {
@@ -162,17 +167,17 @@ enum Fr {
     static func flag(_ o: J, _ k: String) -> Bool { (o[k] as? NSNumber)?.boolValue ?? false }
     static func user(_ a: Any?) -> FrUser {
         let o = (a as? J) ?? [:]
-        return FrUser(u: Api.str(o, "u"), n: Api.str(o, "n"))
+        return FrUser(u: Api.str(o, "u"), n: Api.str(o, "n"), av: Api.str(o, "av"))
     }
     static func optUser(_ a: Any?) -> FrUser? {
         guard let o = a as? J else { return nil }
-        return FrUser(u: Api.str(o, "u"), n: Api.str(o, "n"))
+        return user(o)
     }
     static func persons(_ a: Any?) -> [FrPerson] {
         let arr = (a as? [J]) ?? []
         return arr.map { (o: J) -> FrPerson in
             let at = num(o, "since") > 0 ? num(o, "since") : num(o, "at")
-            return FrPerson(who: FrUser(u: Api.str(o, "u"), n: Api.str(o, "n")), at: at, mutual: int(o, "mutual"))
+            return FrPerson(who: user(o), at: at, mutual: int(o, "mutual"))
         }
     }
     static func card(_ a: Any?) -> FrCard? {
@@ -195,6 +200,8 @@ enum Fr {
         s.inc = persons(d["in"])
         s.out = persons(d["out"])
         s.blocked = persons(d["blocked"])
+        s.cv = Api.str(d, "cv")
+        s.muted = num(d, "muted")
         return s
     }
     static func list(_ o: J) -> FrList {
@@ -212,7 +219,7 @@ enum Fr {
         f.items = ((d["items"] as? [J]) ?? []).compactMap { (g: J) -> FrFeedItem? in
             guard let c = card(g) else { return nil }
             let who: [FrWho] = ((g["who"] as? [J]) ?? []).map { (w: J) -> FrWho in
-                FrWho(user: FrUser(u: Api.str(w, "u"), n: Api.str(w, "n")), ev: Api.str(w, "ev"), sub: Api.str(w, "sub"), at: num(w, "at"))
+                FrWho(user: user(w), ev: Api.str(w, "ev"), sub: Api.str(w, "sub"), at: num(w, "at"))
             }
             if who.isEmpty { return nil }
             return FrFeedItem(k: Api.str(g, "k"), card: c, at: num(g, "at"), who: who)
@@ -283,6 +290,7 @@ enum Fr {
         case "not_found": return "ما لكينا هالكود أو الاسم."
         case "closed": return "هالشخص يستقبل طلبات بالكود بس. اطلب منه كوده."
         case "slow_down": return "وصلت حدّ الطلبات اليوم. جرّب باچر."
+        case "muted": return mutedText(num(j, "until"))
         case "login_required": return "ادخل لحسابك أوّل."
         default: return "ما صار، جرّب مرّة ثانية."
         }
@@ -364,6 +372,14 @@ final class FrHub: ObservableObject {
     }
     func invalidate() { feedAt = nil }
     var badge: Int { (feed?.inN ?? 0) + (feed?.unread ?? 0) }
+    /// 1.14: العدّادات من الحلقة الفوريّة (wait)
+    func setCounts(unread: Int, inN: Int) {
+        if let f = feed, f.unread == unread, f.inN == inN { return }
+        var f = feed ?? FrFeed()
+        f.unread = unread
+        f.inN = inN
+        feed = f
+    }
 }
 
 // MARK: - مكوّنات صغيرة
@@ -371,12 +387,20 @@ struct FrAvatar: View {
     let user: FrUser
     var size: CGFloat = 34
     var body: some View {
-        Text(user.initial)
-            .font(.system(size: size * 0.44, weight: .bold))
-            .foregroundStyle(DW.bg)
-            .frame(width: size, height: size)
-            .background(Fr.color(user.u), in: Circle())
-            .overlay(Circle().stroke(DW.bg, lineWidth: size > 28 ? 2 : 1.5))
+        ZStack {
+            if let url = Fr.picURL(user.av) {
+                Circle().fill(DW.s2)
+                Img(url: url).frame(width: size, height: size).clipShape(Circle())
+            } else {
+                Circle().fill(Fr.color(user.u))
+                Text(user.initial)
+                    .font(.system(size: size * 0.44, weight: .bold))
+                    .foregroundStyle(DW.bg)
+            }
+        }
+        .frame(width: size, height: size)
+        .contentShape(Circle())
+        .overlay(Circle().stroke(DW.bg, lineWidth: size > 28 ? 2 : 1.5))
     }
 }
 
@@ -430,18 +454,30 @@ struct FrBox<C: View>: View {
 struct FrPersonRow<B: View>: View {
     let user: FrUser
     var note: String = ""
+    /// 1.14: الصورة والاسم يفتحون الملفّ
+    var link = true
     @ViewBuilder let buttons: () -> B
     var body: some View {
+        HStack(spacing: 12) {
+            if link {
+                NavigationLink(value: Dest.frProfile(user: user.u)) { info }.buttonStyle(.plain)
+            } else {
+                info
+            }
+            Spacer(minLength: 4)
+            buttons()
+        }
+        .padding(.vertical, 7)
+    }
+    private var info: some View {
         HStack(spacing: 12) {
             FrAvatar(user: user)
             VStack(alignment: .leading, spacing: 1) {
                 Text(user.shown).font(.cairo(15, .bold)).foregroundStyle(DW.tx).lineLimit(1)
                 Text("@" + user.u + (note.isEmpty ? "" : " · " + note)).font(.cairo(12)).foregroundStyle(DW.tx3).lineLimit(1)
             }
-            Spacer(minLength: 4)
-            buttons()
         }
-        .padding(.vertical, 7)
+        .contentShape(Rectangle())
     }
 }
 
@@ -533,15 +569,13 @@ struct FrGuest: View {
 struct FrFriendsView: View {
     @StateObject private var acc = Account.shared
     @StateObject private var hub = FrHub.shared
+    @StateObject private var pulse = FrPulse.shared
     @State private var st: FrState? = nil
     @State private var failed = false
-    @State private var q = ""
-    @State private var msg = ""
     @State private var toast: String? = nil
     @State private var lists: [FrList] = []
-    @State private var busy = false
-    @State private var askRemove: FrUser? = nil
-    @State private var askBlock: FrUser? = nil
+    @State private var ask: FrAsk? = nil
+    @State private var pic: FrPicKind? = nil
 
     var body: some View {
         ScrollView {
@@ -551,10 +585,16 @@ struct FrFriendsView: View {
                 if !acc.signedIn {
                     FrGuest()
                 } else if let s = st {
-                    FrFriendsContent(s: s, q: $q, msg: msg, lists: lists, unread: hub.feed?.unread ?? 0, busy: busy,
-                                     onAdd: sendReq, onAct: act, onNewCode: newCode,
-                                     onRemove: { u in askRemove = u }, onBlock: { u in askBlock = u },
-                                     setAct: setAct, setLive: setLive, setReq: setReq)
+                    FrFriendsContent(s: s, lists: lists, unread: hub.feed?.unread ?? 0,
+                                     onAct: { p, u, ok in act(p, u, ok) },
+                                     onReport: { u in askReport(u) },
+                                     onNewCode: newCode,
+                                     onRemove: { u in askRemove(u) }, onBlock: { u in askBlock(u) },
+                                     setAct: setAct, setLive: setLive, setReq: setReq,
+                                     onPic: { k in pic = FrPicKind(id: k) },
+                                     onPicDel: { k in askPicDel(k) },
+                                     refresh: { await refresh() },
+                                     toast: { t in show(t) })
                 } else if failed {
                     Text("ما كدرنا نجيب أصدقاءك هسّه. جرّب بعد شوية.").font(.cairo(14)).foregroundStyle(DW.tx2).padding(.top, 30)
                 } else {
@@ -569,11 +609,16 @@ struct FrFriendsView: View {
         .frToast($toast)
         .task(id: acc.token) { await load() }
         .refreshable { await load() }
-        .confirmationDialog("تلغي الصداقة؟ ما يوصله إشعار.", isPresented: Binding(get: { askRemove != nil }, set: { if !$0 { askRemove = nil } }), titleVisibility: .visible, presenting: askRemove) { u in
-            Button("ألغِ الصداقة", role: .destructive) { act("remove", u, nil) }
+        .onChange(of: pulse.reqTick) { _ in Task { await refresh() } }
+        .confirmationDialog(ask?.title ?? "", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), titleVisibility: .visible, presenting: ask) { a in
+            Button(a.btn, role: .destructive) { a.run() }
         }
-        .confirmationDialog("تحظره؟ تنمسح الصداقة وما يكدر يرسلّك طلب ولا يشوف نشاطك.", isPresented: Binding(get: { askBlock != nil }, set: { if !$0 { askBlock = nil } }), titleVisibility: .visible, presenting: askBlock) { u in
-            Button("احظر", role: .destructive) { act("block", u, nil) }
+        .sheet(item: $pic) { k in
+            FrPicSheet(kind: k.id) { t, ok in
+                show(t)
+                if ok { Task { await refresh() } }
+            }
+            .environment(\.layoutDirection, .rightToLeft)
         }
     }
 
@@ -596,33 +641,39 @@ struct FrFriendsView: View {
     }
     private func show(_ t: String) { withAnimation { toast = t } }
 
-    private func sendReq() {
-        let v = q.trimmingCharacters(in: .whitespaces)
-        guard !v.isEmpty, !busy else { return }
-        let c = String(v.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) })
-        let shape = v.range(of: "^[A-Za-z0-9]{3}-?[A-Za-z0-9]{3}$", options: .regularExpression) != nil
-        let isCode = shape && c.count == 6 && c.contains(where: { $0.isNumber }) && c.contains(where: { $0.isLetter })
-        let first: J = isCode ? ["code": c] : ["user": v]
-        busy = true
-        Task {
-            var (s, j) = await Fr.call("request", first)
-            if s != 200 && isCode { (s, j) = await Fr.call("request", ["user": v]) }
-            busy = false
-            if s != 200 { msg = Fr.err(j); return }
-            let n = Fr.user(j["who"]).shown
-            msg = Api.str(j, "state") == "friends" ? "صرتوا أصدقاء ويّا " + n + " 🎉" : "انرسل الطلب لـ" + n + ". أوّل ما يوافق يبيّن عندك."
-            q = ""
-            await refresh()
-        }
+    private func askRemove(_ u: FrUser) {
+        ask = FrAsk(title: "تلغي الصداقة؟ ما يوصله إشعار.", btn: "ألغِ الصداقة") { act("remove", u, nil) }
+    }
+    private func askBlock(_ u: FrUser) {
+        ask = FrAsk(title: "تحظره؟ تنمسح الصداقة وما يكدر يرسلّك طلب ولا يشوف نشاطك.", btn: "احظر") { act("block", u, nil) }
+    }
+    private func askReport(_ u: FrUser) {
+        ask = FrAsk(title: "تبلّغ عن هالطلب؟ ينرفض، واللي يوصله ٣ بلاغات ينكتم أسبوع عن إرسال الطلبات.", btn: "بلّغ") { act("answer", u, 0, rep: true) }
+    }
+    private func askPicDel(_ k: String) {
+        let t = k == "cv" ? "تشيل الغلاف؟" : "تشيل صورتك؟ ترجع الدائرة بالحرف الأوّل."
+        ask = FrAsk(title: t, btn: k == "cv" ? "شيل الغلاف" : "شيل الصورة") { picDel(k) }
     }
     /// answer / cancel / remove / block / unblock
-    private func act(_ p: String, _ u: FrUser, _ ok: Int?) {
+    private func act(_ p: String, _ u: FrUser, _ ok: Int?, rep: Bool = false) {
         var b: J = ["user": u.u]
         if let ok { b["ok"] = ok }
+        if rep { b["rep"] = 1 }
         Task {
             let (s, j) = await Fr.call(p, b)
             if s != 200 { show(Fr.err(j)); return }
-            if p == "answer" { show(ok == 1 ? "صرتوا أصدقاء 🎉" : "انخفى الطلب") }
+            if p == "answer" {
+                let t: String = ok == 1 ? "صرتوا أصدقاء 🎉" : (rep ? "وصل البلاغ وانرفض الطلب" : "انرفض الطلب")
+                show(t)
+            }
+            await refresh()
+        }
+    }
+    private func picDel(_ k: String) {
+        Task {
+            let (s, _) = await Fr.call("pic", ["kind": k, "data": NSNull()])
+            if s != 200 { show("ما انشالت"); return }
+            show(k == "cv" ? "انشال الغلاف" : "انشالت الصورة")
             await refresh()
         }
     }
@@ -660,31 +711,43 @@ struct FrFriendsView: View {
 /// محتوى الصفحة (مقسوم حتى المترجم ما يتعب)
 struct FrFriendsContent: View {
     let s: FrState
-    @Binding var q: String
-    let msg: String
     let lists: [FrList]
     let unread: Int
-    let busy: Bool
-    let onAdd: () -> Void
     let onAct: (String, FrUser, Int?) -> Void
+    let onReport: (FrUser) -> Void
     let onNewCode: () -> Void
     let onRemove: (FrUser) -> Void
     let onBlock: (FrUser) -> Void
     let setAct: (Bool) -> Void
     let setLive: (Bool) -> Void
     let setReq: (String) -> Void
+    let onPic: (String) -> Void
+    let onPicDel: (String) -> Void
+    let refresh: () async -> Void
+    let toast: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            FrMyCard(s: s, onPic: onPic, onDel: onPicDel)
+            if s.muted > Date().timeIntervalSince1970 * 1000 { mutedBox }
+            FrSearchBox(refresh: refresh, toast: toast)
             if !s.friends.isEmpty { inboxLink }
             if !s.inc.isEmpty { incoming }
-            addBox
+            codeBox
             friendsBox
             if !s.friends.isEmpty { listsBox }
             if !s.out.isEmpty { outgoing }
             FrPrivacyBox(set: s.set, setAct: setAct, setLive: setLive, setReq: setReq)
             if !s.blocked.isEmpty { blockedBox }
         }
+    }
+
+    private var mutedBox: some View {
+        Text("🔇 ما تكدر ترسل طلبات صداقة لحدّ " + Fr.dateAr(s.muted) + "، لأنّ ٣ أشخاص بلّغوا على طلباتك.")
+            .font(.cairo(13.5, .semibold)).foregroundStyle(Color(hex: 0xFF8D9E)).fixedSize(horizontal: false, vertical: true)
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(DW.am.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(DW.am.opacity(0.35)))
     }
 
     private var inboxLink: some View {
@@ -709,37 +772,20 @@ struct FrFriendsContent: View {
         FrBox(title: "طلبات الصداقة", count: s.inc.count) {
             ForEach(s.inc) { p in
                 FrPersonRow(user: p.who, note: p.mutual > 0 ? Fr.ar(p.mutual) + " أصدقاء مشتركين" : Fr.ago(p.at)) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         FrBtn(title: "اقبل", primary: true) { onAct("answer", p.who, 1) }
-                        FrBtn(title: "تجاهل") { onAct("answer", p.who, 0) }
+                        FrBtn(title: "ارفض") { onAct("answer", p.who, 0) }
+                        FrBtn(title: "بلّغ", red: true) { onReport(p.who) }
                     }
                 }
             }
-            FrHint(text: "التجاهل ما يوصل للطرف الثاني.")
+            FrHint(text: "الرفض ما يوصل للطرف الثاني. اللي يوصله ٣ بلاغات ينكتم أسبوع عن إرسال الطلبات.")
         }
     }
 
-    private var addBox: some View {
-        FrBox(title: "ضيف صديق") {
+    private var codeBox: some View {
+        FrBox(title: "كودك") {
             FrCodeRow(code: s.code, onNewCode: onNewCode)
-            HStack(spacing: 8) {
-                TextField("", text: Binding(get: { q }, set: { q = String($0.prefix(40)) }), prompt: Text("كود صديقك أو اسمه بدورلي").foregroundColor(DW.tx3))
-                    .font(.cairo(15)).foregroundStyle(DW.tx)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .submitLabel(.send).onSubmit(onAdd)
-                    .padding(.horizontal, 14).frame(height: 46)
-                    .background(DW.bg, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(DW.line))
-                Button(action: onAdd) {
-                    HStack(spacing: 6) {
-                        if busy { ProgressView().tint(DW.onAm) }
-                        Text("أرسل طلب").font(.cairo(14, .bold))
-                    }
-                    .foregroundStyle(DW.onAm).padding(.horizontal, 14).frame(height: 46).background(DW.am, in: RoundedRectangle(cornerRadius: 12))
-                }.buttonStyle(.plain).disabled(busy || q.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding(.top, 8)
-            if !msg.isEmpty { FrHint(text: msg) }
         }
     }
 
@@ -793,7 +839,7 @@ struct FrFriendsContent: View {
     private var blockedBox: some View {
         FrBox(title: "المحظورين") {
             ForEach(s.blocked) { p in
-                FrPersonRow(user: p.who) {
+                FrPersonRow(user: p.who, link: false) {
                     FrBtn(title: "فكّ الحظر") { onAct("unblock", p.who, nil) }
                 }
             }
@@ -1068,6 +1114,7 @@ struct FrHomeButton: View {
 // ═══════════════════════════════════════════════════════════════════════════
 struct FrInboxView: View {
     @StateObject private var acc = Account.shared
+    @StateObject private var pulse = FrPulse.shared
     @State private var rows: [FrInboxRow] = []
     @State private var loaded = false
     var body: some View {
@@ -1101,6 +1148,7 @@ struct FrInboxView: View {
         .navigationTitle("الرسائل").navigationBarTitleDisplayMode(.inline)
         .task(id: acc.token) { await load() }
         .refreshable { await load() }
+        .onChange(of: pulse.msgTick) { _ in Task { await load() } }
     }
     private func load() async {
         let (s, j) = await Fr.call("inbox")
@@ -1157,11 +1205,13 @@ struct FrInboxLine: View {
     }
 }
 
-/// المحادثة: فقاعات + بطاقات أعمال + حرق + تفاعلات + بلاغ + ✓✓ — تتحدّث كلّ ٨ث بس وهي مفتوحة
+/// المحادثة: فقاعات + بطاقات أعمال + حرق + تفاعلات + بلاغ + ✓✓ — 1.14: تتحدّث فورًا من الحلقة الفوريّة، والسحب كلّ ٢٠ث احتياط بس وهي مفتوحة
 struct FrThreadView: View {
     let user: String
     let name: String
     @StateObject private var hub = FrHub.shared
+    @StateObject private var pulse = FrPulse.shared
+    @State private var film = false
     @Environment(\.openURL) private var openURL
     @State private var msgs: [FrMsg] = []
     @State private var who: FrUser? = nil
@@ -1191,18 +1241,43 @@ struct FrThreadView: View {
         }
         .background(DWBackground().ignoresSafeArea())
         .navigationTitle(friend.shown).navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .principal) { titleLink } }
         .hidesTabs()
         .frToast($toast)
+        .onAppear { pulse.openThread = user }
+        .onDisappear { if pulse.openThread == user { pulse.openThread = "" } }
+        .onChange(of: pulse.msgTick) { _ in
+            if pulse.lastFrom == user { Task { await load() } }
+        }
         .task {
             await hub.loadFeed()
-            while !Task.isCancelled {           // كلّ ٨ث طول ما المحادثة مفتوحة
+            while !Task.isCancelled {           // كلّ ٢٠ث احتياط (الفوريّ يحدّثها أوّل ما توصل رسالة)
                 await load()
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
             }
         }
+        .sheet(isPresented: $film) { filmSheet }
         .confirmationDialog("تبلّغ عن هالرسالة؟ توصل للإدارة.", isPresented: Binding(get: { reportId != nil }, set: { if !$0 { reportId = nil } }), titleVisibility: .visible, presenting: reportId) { id in
             Button("بلّغ", role: .destructive) { report(id) }
         }
+    }
+
+    /// العنوان: صورته + اسمه ⇒ ملفّه
+    private var titleLink: some View {
+        NavigationLink(value: Dest.frProfile(user: user)) {
+            HStack(spacing: 8) {
+                FrAvatar(user: friend, size: 30)
+                Text(friend.shown).font(.cairo(16, .bold)).foregroundStyle(DW.tx).lineLimit(1)
+            }
+        }.buttonStyle(.plain)
+    }
+    /// 🎬 أرسل فلم
+    private var filmSheet: some View {
+        FrFilmPicker(to: user, name: friend.shown) { t, ok in
+            toast = t
+            if ok { Task { await load() } }
+        }
+        .environment(\.layoutDirection, .rightToLeft)
     }
 
     private var messages: some View {
@@ -1216,7 +1291,8 @@ struct FrThreadView: View {
                     ForEach(msgs) { m in
                         FrBubble(m: m, friendName: friend.shown, open: shown.contains(m.id),
                                  reveal: { _ = shown.insert(m.id) },
-                                 join: { code in join(code) })
+                                 join: { code in join(code) },
+                                 toast: { t in toast = t })
                             .id(m.id)
                             .contextMenu {
                                 ForEach(Fr.rx, id: \.self) { x in
@@ -1237,6 +1313,10 @@ struct FrThreadView: View {
 
     private var composer: some View {
         HStack(spacing: 8) {
+            Button { film = true } label: {
+                Text("🎬").font(.system(size: 17))
+                    .frame(width: 36, height: 36).background(DW.s2, in: Circle())
+            }.buttonStyle(.plain).accessibilityLabel("أرسل فلم")
             Button { spoil.toggle() } label: {
                 Text("حرق").font(.cairo(12.5, .bold)).foregroundStyle(spoil ? DW.onAm : DW.tx2)
                     .padding(.horizontal, 10).frame(height: 36).background(spoil ? DW.am : DW.s2, in: Capsule())
@@ -1359,6 +1439,7 @@ struct FrBubble: View {
     let open: Bool
     let reveal: () -> Void
     let join: (String) -> Void
+    var toast: (String) -> Void = { _ in }
 
     private var code: String? { Fr.invite(m.body) }
     /// النصّ بدون رابط الدعوة
@@ -1394,7 +1475,7 @@ struct FrBubble: View {
             FrInviteCard(code: c, at: m.at, card: m.card, mine: m.me, friendName: friendName, join: join)
         } else {
             if !m.body.isEmpty { bodyText(m.body) }
-            if let c = m.card { FrMsgCard(card: c, mine: m.me) }
+            if let c = m.card { FrMsgCard(card: c, mine: m.me, toast: toast) }
         }
     }
 
@@ -1409,10 +1490,12 @@ struct FrBubble: View {
     }
 }
 
-/// بطاقة عمل داخل الرسالة: بوستر + اسم + «▶ افتحه»
+/// بطاقة عمل داخل الرسالة: بوستر + اسم + «▶ افتحه» + 1.14 «＋ قائمتي»
 struct FrMsgCard: View {
     let card: FrCard
     let mine: Bool
+    var toast: (String) -> Void = { _ in }
+    @ObservedObject private var store = Store.shared
     var body: some View {
         HStack(spacing: 10) {
             Color.clear.frame(width: 46, height: 68)
@@ -1420,12 +1503,28 @@ struct FrMsgCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 6) {
                 Text(card.title).font(.cairo(14, .bold)).foregroundStyle(mine ? DW.onAm : DW.tx).lineLimit(2)
-                NavigationLink(value: Dest.item(card.item)) {
-                    Text("▶ افتحه").font(.cairo(12.5, .bold)).foregroundStyle(mine ? DW.am : DW.onAm)
-                        .padding(.horizontal, 12).frame(height: 30).background(mine ? DW.onAm : DW.am, in: Capsule())
-                }.buttonStyle(.plain)
+                HStack(spacing: 6) {
+                    NavigationLink(value: Dest.item(card.item)) {
+                        Text("▶ افتحه").font(.cairo(12.5, .bold)).foregroundStyle(mine ? DW.am : DW.onAm)
+                            .padding(.horizontal, 12).frame(height: 30).background(mine ? DW.onAm : DW.am, in: Capsule())
+                    }.buttonStyle(.plain)
+                    myListBtn
+                }
             }
         }
+    }
+    private var myListBtn: some View {
+        let on = store.isFav(card.item)
+        let fg: Color = mine ? DW.onAm : DW.tx
+        return Button(action: toggle) {
+            Text(on ? "✓ بقائمتي" : "＋ قائمتي").font(.cairo(12.5, .bold)).foregroundStyle(fg).lineLimit(1)
+                .padding(.horizontal, 10).frame(height: 30)
+                .overlay(Capsule().stroke(fg.opacity(on ? 0.9 : 0.45)))
+        }.buttonStyle(.plain)
+    }
+    private func toggle() {
+        let added = store.toggle(card.item)
+        toast(added ? "انضاف لقائمتي ⭐" : "انشال من قائمتي")
     }
 }
 
@@ -1812,10 +1911,12 @@ struct FrRateLine: View {
     let reveal: () -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            FrAvatar(user: r.who)
+            NavigationLink(value: Dest.frProfile(user: r.who.u)) { FrAvatar(user: r.who) }.buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(r.who.shown).font(.cairo(14, .bold)).foregroundStyle(DW.tx)
+                    NavigationLink(value: Dest.frProfile(user: r.who.u)) {
+                        Text(r.who.shown).font(.cairo(14, .bold)).foregroundStyle(DW.tx)
+                    }.buttonStyle(.plain)
                     FrStars(n: r.r)
                     Text("· " + Fr.ago(r.at)).font(.cairo(11.5)).foregroundStyle(DW.tx3)
                 }

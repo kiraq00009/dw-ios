@@ -33,6 +33,9 @@ struct RootView: View {
     @State private var splash = RootView.shot != "home"
     @Environment(\.scenePhase) private var phase
     @ObservedObject private var chrome = Chrome.shared
+    /// 1.14: الحلقة الفوريّة للأصدقاء تمشي بس والتطبيق قدّام وبيه حساب
+    @ObservedObject private var acc = Account.shared
+    private var liveKey: String { (phase == .active && !splash && RootView.shot == nil) ? acc.token : "" }
     /// مسار كلّ تبويب — نضغط تبويبنا الحاليّ مرّة ثانية ⇒ يرجع لأوّل صفحته (مثل تطبيقات آبل)
     @State private var paths = Array(repeating: NavigationPath(), count: 5)
     var body: some View {
@@ -63,6 +66,16 @@ struct RootView: View {
                 }.zIndex(2)
             }
 
+            // 1.14 إشعار الأصدقاء الفوريّ (رسالة / طلب صداقة) فوك الشاشة
+            if !splash && RootView.shot == nil {
+                FrBannerHost { d in
+                    withAnimation { tab = 0 }
+                    paths[0].append(d)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .zIndex(2.5)
+            }
+
             if splash { SplashView { withAnimation(.easeOut(duration: 0.45)) { splash = false } }.transition(.opacity.combined(with: .scale(scale: 1.08))).zIndex(3) }
         }
         .background(DW.bg.ignoresSafeArea())
@@ -73,6 +86,11 @@ struct RootView: View {
             await Account.shared.sync()
         }
         .onChange(of: phase) { p in if p == .background { Task { await Account.shared.sync() } } }
+        .task(id: liveKey) {
+            let t = liveKey
+            if t.isEmpty { return }
+            await FrPulse.shared.run(token: t)
+        }
     }
 }
 
@@ -143,7 +161,9 @@ struct FloatingTabBar: View {
 /// وجهات التنقّل
 enum Dest: Hashable { case item(Item), grid(id: String, kind: String, label: String), mine, profile, chat, bot, resume, settings, account, downloads, browse(grp: String, label: String)
     // 1.13 الأصدقاء
-    case friends, frInbox, frThread(user: String, name: String), frList(id: Int) }
+    case friends, frInbox, frThread(user: String, name: String), frList(id: Int)
+    // 1.14 الملفّ الشخصيّ
+    case frProfile(user: String) }
 
 extension View {
     /// نخفي شريط التبويب الأصليّ (عندنا شريط عائم) ونترك له مكان تحت المحتوى
@@ -172,6 +192,7 @@ extension View {
             case .frInbox: FrInboxView()
             case .frThread(let u, let n): FrThreadView(user: u, name: n)
             case .frList(let id): FrListView(id: id)
+            case .frProfile(let u): FrProfileView(user: u)
             }
         }
     }
